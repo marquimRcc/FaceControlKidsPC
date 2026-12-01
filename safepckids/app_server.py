@@ -53,11 +53,15 @@ from .camera_service import CameraService
 from .mdns_responder import DEFAULT_REMOTE_HOSTNAME, MdnsResponder
 from .program_policy import (
     discover_installed_programs,
+    get_allowed_programs_for_child,
+    get_startup_programs_for_child,
+    is_executable_allowed_for_child,
     is_program_allowed_for_child,
     load_programs_config,
     normalize_program_entry,
     save_programs_config,
     set_program_allowed_for_child,
+    set_startup_programs_for_child,
 )
 
 
@@ -344,6 +348,8 @@ class SafePCKidsApiHandler(BaseHTTPRequestHandler):
                 self.handle_child_photos_list(path)
             elif path.startswith("/api/children/") and path.endswith("/programs"):
                 self.handle_child_programs_get(path)
+            elif path.startswith("/api/children/") and path.endswith("/startup-programs"):
+                self.handle_child_startup_programs_get(path)
             elif path.startswith("/assets/") or path == "/favicon.ico":
                 self.serve_asset(path)
             elif path.startswith("/ui/") or path == "/" or path == "/index.html":
@@ -409,6 +415,8 @@ class SafePCKidsApiHandler(BaseHTTPRequestHandler):
                 self.handle_child_recapture(path, body)
             elif path.startswith("/api/children/") and path.endswith("/programs"):
                 self.handle_child_programs_post(path, body)
+            elif path.startswith("/api/children/") and path.endswith("/startup-programs"):
+                self.handle_child_startup_programs_post(path, body)
             elif path == "/api/programs/add":
                 self.handle_program_add(body)
             elif path == "/api/programs/delete":
@@ -668,6 +676,7 @@ class SafePCKidsApiHandler(BaseHTTPRequestHandler):
             children = []
             total_used_today = 0
             total_limit_today = 0
+            programs_cfg: Dict[str, Any] = {}
             enabled_programs = []
             try:
                 programs_cfg = load_programs_config(_programs_config_path())
@@ -686,6 +695,7 @@ class SafePCKidsApiHandler(BaseHTTPRequestHandler):
                 total_used_today += used_sec
                 total_limit_today += limit_sec
                 allowed_count = sum(1 for prog in enabled_programs if is_program_allowed_for_child(prog, cid))
+                startup_count = len(get_startup_programs_for_child(programs_cfg, cid, only_enabled=True))
 
                 children.append({
                     "id": cid,
@@ -700,6 +710,7 @@ class SafePCKidsApiHandler(BaseHTTPRequestHandler):
                     "percent_remaining": round((remaining_sec / max(1, limit_sec + bonus_sec)) * 100),
                     "programs_allowed_count": allowed_count,
                     "programs_total_count": len(enabled_programs),
+                    "startup_programs_count": startup_count,
                 })
 
             summary = {
@@ -934,6 +945,87 @@ class SafePCKidsApiHandler(BaseHTTPRequestHandler):
             "ok": True,
             "message": "Permissoes de programas atualizadas com sucesso.",
             "programs": self._serialize_programs_for_child(cfg, cid),
+        })
+
+    @staticmethod
+    def _serialize_startup_programs_for_child(cfg: Dict[str, Any], cid: int) -> list[Dict[str, Any]]:
+        items = []
+        for idx, prog in enumerate(get_startup_programs_for_child(cfg, cid)):
+            items.append({
+                "index": idx,
+                "name": prog.get("name", "Programa"),
+                "executable": prog.get("executable", ""),
+                "arguments": prog.get("arguments", ""),
+                "enabled": bool(prog.get("enabled", True)),
+                "allowed": is_executable_allowed_for_child(cfg, cid, prog.get("executable", ""), prog.get("name", "")),
+            })
+        return items
+
+    def handle_child_startup_programs_get(self, path: str) -> None:
+        cid = self._parse_child_id_from_path(path, "startup-programs")
+        if cid is None:
+            self.send_json({"ok": False, "error": "ID da crianca invalido."}, 400)
+            return
+
+        cfg = load_programs_config(_programs_config_path())
+        allowed_catalog = (
+            get_allowed_programs_for_child(cfg, cid)
+            if cfg.get("enabled", True)
+            else [p for p in cfg.get("programs", []) if p.get("enabled", True)]
+        )
+        allowed_programs = [
+            {
+                "name": p.get("name", "Programa"),
+                "executable": p.get("executable", ""),
+            }
+            for p in allowed_catalog
+            if p.get("executable", "").strip()
+        ]
+        self.send_json({
+            "ok": True,
+            "child_id": cid,
+            "startup_programs": self._serialize_startup_programs_for_child(cfg, cid),
+            "allowed_programs": allowed_programs,
+        })
+
+    def handle_child_startup_programs_post(self, path: str, data: Dict[str, Any]) -> None:
+        cid = self._parse_child_id_from_path(path, "startup-programs")
+        if cid is None:
+            self.send_json({"ok": False, "error": "ID da crianca invalido."}, 400)
+            return
+
+        raw_items = data.get("startup_programs")
+        if not isinstance(raw_items, list):
+            self.send_json({"ok": False, "error": "Informe 'startup_programs' como uma lista."}, 400)
+            return
+
+        cleaned: list[dict] = []
+        for entry in raw_items:
+            if not isinstance(entry, dict):
+                self.send_json({"ok": False, "error": "Cada programa de inicializacao deve ser um objeto."}, 400)
+                return
+            exe = str(entry.get("executable", "")).strip().strip("\"'")
+            if not exe:
+                self.send_json({"ok": False, "error": "Informe o executavel para todos os programas de inicializacao."}, 400)
+                return
+            cleaned.append({
+                "name": str(entry.get("name", "")).strip() or Path(exe).name,
+                "executable": exe,
+                "arguments": str(entry.get("arguments", "")).strip(),
+                "enabled": bool(entry.get("enabled", True)),
+            })
+
+        cfg_path = _programs_config_path()
+        cfg = load_programs_config(cfg_path)
+        set_startup_programs_for_child(cfg, cid, cleaned)
+        if not save_programs_config(cfg, cfg_path):
+            self.send_json({"ok": False, "error": "Falha ao salvar programas de inicializacao."}, 500)
+            return
+
+        self.send_json({
+            "ok": True,
+            "message": "Programas de inicializacao salvos com sucesso.",
+            "startup_programs": self._serialize_startup_programs_for_child(cfg, cid),
         })
 
     def handle_program_add(self, data: Dict[str, Any]) -> None:
@@ -1503,12 +1595,19 @@ def get_local_ip() -> str:
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("8.8.8.8", 80))
-            return s.getsockname()[0]
+            ip = s.getsockname()[0]
+            if ip and not ip.startswith("127.") and not ip.startswith("169.254."):
+                return ip
     except Exception:
-        try:
-            return socket.gethostbyname(socket.gethostname())
-        except Exception:
-            return "127.0.0.1"
+        pass
+    try:
+        _, _, addrs = socket.gethostbyname_ex(socket.gethostname())
+        for ip in addrs:
+            if ip and not ip.startswith("127.") and not ip.startswith("169.254."):
+                return ip
+        return socket.gethostbyname(socket.gethostname())
+    except Exception:
+        return "127.0.0.1"
 
 
 def find_free_port(start: int = 8765) -> int:

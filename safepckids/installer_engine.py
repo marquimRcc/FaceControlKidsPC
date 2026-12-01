@@ -486,16 +486,20 @@ def setup_windows_services(root_dir: Optional[Path] = None) -> Tuple[bool, str]:
         for task in ("SafePCKidsAuthService", "SafePCKidsFilhosAgent", "SafePCKidsBootAuth"):
             _require_win_cmd(["schtasks", "/query", "/tn", task], f"Verificacao da tarefa {task}")
 
-        # 11. Regra de Firewall padrao para permitir Acesso Remoto apenas na rede privada (TCP 8765)
+        # 11. Regras de Firewall padrao para permitir Acesso Remoto (TCP 8765) e mDNS (UDP 5353) apenas na rede privada
         ps_fw = (
             "Remove-NetFirewallRule -Name 'SafePCKids_Remote_Control_HTTP' -ErrorAction SilentlyContinue; "
             "New-NetFirewallRule -Name 'SafePCKids_Remote_Control_HTTP' "
             "-DisplayName 'SafePCKids - Controle Remoto HTTP (8765)' "
-            "-Direction Inbound -Action Allow -Protocol TCP -LocalPort 8765 -Profile Private -Enabled True | Out-Null"
+            "-Direction Inbound -Action Allow -Protocol TCP -LocalPort 8765 -Profile Private -Enabled True | Out-Null; "
+            "Remove-NetFirewallRule -Name 'SafePCKids_Remote_Control_mDNS' -ErrorAction SilentlyContinue; "
+            "New-NetFirewallRule -Name 'SafePCKids_Remote_Control_mDNS' "
+            "-DisplayName 'SafePCKids - Controle Remoto mDNS (5353)' "
+            "-Direction Inbound -Action Allow -Protocol UDP -LocalPort 5353 -Profile Private -Enabled True | Out-Null"
         )
         _require_win_cmd(
             ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", "$ErrorActionPreference = 'Stop'; " + ps_fw],
-            "Regra de Firewall do Controle Remoto (porta 8765)",
+            "Regras de Firewall do Controle Remoto (portas 8765 e 5353)",
         )
 
         return True, "Servicos e Credential Provider registrados com sucesso."
@@ -757,7 +761,8 @@ def uninstall_system(remove_data: bool = False, remove_windows_user: bool = Fals
 
         _run_win_cmd(
             ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
-             "Remove-NetFirewallRule -Name 'SafePCKids_Remote_Control_HTTP' -ErrorAction SilentlyContinue"],
+             "Remove-NetFirewallRule -Name 'SafePCKids_Remote_Control_HTTP' -ErrorAction SilentlyContinue; "
+             "Remove-NetFirewallRule -Name 'SafePCKids_Remote_Control_mDNS' -ErrorAction SilentlyContinue"],
             timeout=10.0,
         )
 

@@ -167,12 +167,83 @@ class TestAppServerPrograms(unittest.TestCase):
                 st4, _ = self._post_json("/api/programs/delete", {"index": 99})
                 self.assertEqual(st4, 404)
 
+    def test_child_startup_programs_crud_and_isolation(self):
+        with tempfile.TemporaryDirectory() as td:
+            progdata = Path(td)
+            db_path = progdata / "criancas.sqlite3"
+            store = Storage(db_path)
+            c1 = store.add_person("Miguel", 60)
+            c2 = store.add_person("Elena", 120)
+            store.close()
+
+            with patch("safepckids.app_server.PROGRAMDATA_DIR", progdata), \
+                 patch("safepckids.app_server.DEFAULT_DB_FILE", db_path):
+                # 1. Inicialmente nenhum programa na inicializacao automatica
+                st, res = self._get_json(f"/api/children/{c1}/startup-programs")
+                self.assertEqual(st, 200)
+                self.assertTrue(res["ok"])
+                self.assertEqual(res["startup_programs"], [])
+                self.assertEqual(len(res["allowed_programs"]), 1)
+                self.assertEqual(res["allowed_programs"][0]["name"], "Brave")
+
+                # 2. Configura somente Brave no YouTube Kids para c1
+                st, save_res = self._post_json(f"/api/children/{c1}/startup-programs", {
+                    "startup_programs": [
+                        {
+                            "name": "Brave (YouTube Kids)",
+                            "executable": r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+                            "arguments": "https://www.youtubekids.com/",
+                            "enabled": True,
+                        }
+                    ]
+                })
+                self.assertEqual(st, 200)
+                self.assertTrue(save_res["ok"])
+                self.assertEqual(len(save_res["startup_programs"]), 1)
+                self.assertEqual(save_res["startup_programs"][0]["arguments"], "https://www.youtubekids.com/")
+
+                # 3. Isolamento: c2 continua vazio, dashboard reflete contagem
+                _, res_c2 = self._get_json(f"/api/children/{c2}/startup-programs")
+                self.assertEqual(res_c2["startup_programs"], [])
+
+                _, dash = self._get_json("/api/dashboard")
+                by_id = {c["id"]: c for c in dash["children"]}
+                self.assertEqual(by_id[c1]["startup_programs_count"], 1)
+                self.assertEqual(by_id[c2]["startup_programs_count"], 0)
+
+                # 4. Validacao de payload invalido
+                st_bad1, _ = self._post_json(f"/api/children/{c1}/startup-programs", {"startup_programs": "invalid"})
+                self.assertEqual(st_bad1, 400)
+                st_bad2, _ = self._post_json(f"/api/children/{c1}/startup-programs", {
+                    "startup_programs": [{"name": "SemExe", "executable": ""}]
+                })
+                self.assertEqual(st_bad2, 400)
+
     def test_web_ui_assets_expose_program_controls(self):
         ui_dir = Path(__file__).resolve().parent.parent / "safepckids" / "ui_assets"
         app_html = (ui_dir / "app.html").read_text(encoding="utf-8")
         api_bridge = (ui_dir / "api_bridge.js").read_text(encoding="utf-8")
 
-        for token in ("programsModal", "openProgramsModal", "submitAddProgram", "deleteCatalogProgram", "saveChildProgramsModal"):
+        for token in (
+            "programsModal",
+            "openProgramsModal",
+            "submitAddProgram",
+            "deleteCatalogProgram",
+            "saveChildProgramsModal",
+            "startupProgramsModal",
+            "openStartupProgramsModal",
+            "addBraveYouTubeKidsPreset",
+            "submitStartupFormItem",
+            "saveChildStartupProgramsModal",
+        ):
             self.assertIn(token, app_html)
-        for method in ("getChildPrograms", "saveChildPrograms", "addProgram", "deleteProgram", "detectPrograms"):
+        for method in (
+            "getChildPrograms",
+            "saveChildPrograms",
+            "addProgram",
+            "deleteProgram",
+            "detectPrograms",
+            "getChildStartupPrograms",
+            "saveChildStartupPrograms",
+        ):
             self.assertIn(method, api_bridge)

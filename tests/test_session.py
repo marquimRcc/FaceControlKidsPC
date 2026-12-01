@@ -1,5 +1,8 @@
+import os
 import unittest
-from safepckids.session import SessionState, state_from_wts_flags
+from unittest.mock import MagicMock, patch
+from safepckids.locker import lock_current_session
+from safepckids.session import SessionState, _resolve_windows_session_id, state_from_wts_flags
 from safepckids.policy import SessionAwarePolicy, Action
 
 
@@ -49,6 +52,39 @@ class SessionTest(unittest.TestCase):
         p.step(10, True, None, {1: 100})
         self.assertEqual(p.step(20, True, None, {1: 100}).action, Action.WAIT)
         self.assertEqual(p.step(41, True, None, {1: 100}).action, Action.LOCK_UNCERTAIN)
+
+    def test_resolve_windows_session_id_uses_active_console_from_session_zero(self):
+        fake_kernel = MagicMock()
+
+        def fake_proc_sid(_pid, ptr):
+            ptr._obj.value = 0
+            return 1
+
+        fake_kernel.ProcessIdToSessionId.side_effect = fake_proc_sid
+        fake_kernel.WTSGetActiveConsoleSessionId.return_value = 1
+
+        with patch("ctypes.WinDLL", return_value=fake_kernel):
+            self.assertEqual(_resolve_windows_session_id(None), 1)
+            fake_kernel.WTSGetActiveConsoleSessionId.return_value = 0xFFFFFFFF
+            self.assertIsNone(_resolve_windows_session_id(None))
+            self.assertEqual(_resolve_windows_session_id(2), 2)
+
+    @unittest.skipUnless(os.name == "nt", "Fallback WTS exclusivo do Windows")
+    def test_lock_current_session_falls_back_to_wts_disconnect_in_session_zero(self):
+        fake_kernel = MagicMock()
+        fake_kernel.WTSGetActiveConsoleSessionId.return_value = 1
+        fake_wts = MagicMock()
+        fake_wts.WTSDisconnectSession.return_value = 1
+
+        def win_dll(name, **_kwargs):
+            return fake_kernel if name == "kernel32" else fake_wts
+
+        with patch("ctypes.windll.user32.LockWorkStation", return_value=0), patch(
+            "ctypes.WinDLL", side_effect=win_dll
+        ):
+            lock_current_session()
+
+        fake_wts.WTSDisconnectSession.assert_called_once_with(None, 1, False)
 
 
 if __name__ == "__main__":

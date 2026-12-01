@@ -10,11 +10,14 @@ from safepckids.program_policy import (
     enforce_child_process_restrictions,
     get_allowed_programs_for_child,
     get_blocked_programs_for_child,
+    get_startup_programs_for_child,
+    is_executable_allowed_for_child,
     is_program_allowed_for_child,
     load_programs_config,
     normalize_program_entry,
     save_programs_config,
     set_program_allowed_for_child,
+    set_startup_programs_for_child,
 )
 
 
@@ -187,6 +190,41 @@ class TestProgramPolicy(unittest.TestCase):
             self.assertIn("executable", item)
             self.assertTrue(item["name"])
             self.assertTrue(item["executable"])
+
+    def test_startup_by_child_persistence_and_isolation(self):
+        cfg = default_programs_config()
+        cfg["programs"].append({
+            "name": "Roblox",
+            "executable": r"C:\Games\RobloxPlayerBeta.exe",
+            "arguments": "",
+            "enabled": True,
+            "blocked_child_ids": [1],
+        })
+        set_startup_programs_for_child(cfg, 1, [
+            {
+                "name": "Brave (YouTube Kids)",
+                "executable": r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+                "arguments": "https://www.youtubekids.com/",
+                "enabled": True,
+            },
+            {
+                "name": "Pausado",
+                "executable": r"C:\Windows\notepad.exe",
+                "arguments": "",
+                "enabled": False,
+            },
+        ])
+        self.assertTrue(save_programs_config(cfg, self.config_path))
+
+        reloaded = load_programs_config(self.config_path)
+        all_c1 = get_startup_programs_for_child(reloaded, 1)
+        enabled_c1 = get_startup_programs_for_child(reloaded, 1, only_enabled=True)
+        self.assertEqual(len(all_c1), 2)
+        self.assertEqual(len(enabled_c1), 1)
+        self.assertEqual(enabled_c1[0]["arguments"], "https://www.youtubekids.com/")
+        self.assertEqual(get_startup_programs_for_child(reloaded, 4), [])
+        self.assertFalse(is_executable_allowed_for_child(reloaded, 1, r"C:\Games\RobloxPlayerBeta.exe", "Roblox"))
+        self.assertTrue(is_executable_allowed_for_child(reloaded, 4, r"C:\Games\RobloxPlayerBeta.exe", "Roblox"))
 
 
 

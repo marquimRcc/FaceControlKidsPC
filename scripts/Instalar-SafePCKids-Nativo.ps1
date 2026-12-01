@@ -272,15 +272,19 @@ try {
     Write-Host "A inicializacao interativa via SafePCKidsAuthService continuara funcionando." -ForegroundColor DarkGray
 }
 
-# 9. Liberar porta 8765 no Firewall do Windows apenas em redes privadas para acesso remoto na LAN
+# 9. Liberar porta 8765 (HTTP) e 5353 (mDNS) no Firewall do Windows apenas em redes privadas para acesso remoto na LAN
 try {
     Remove-NetFirewallRule -Name 'SafePCKids_Remote_Control_HTTP' -ErrorAction SilentlyContinue
     New-NetFirewallRule -Name 'SafePCKids_Remote_Control_HTTP' `
         -DisplayName 'SafePCKids - Controle Remoto HTTP (8765)' `
         -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8765 -Profile Private -Enabled True | Out-Null
-    Write-Host "Regra de Firewall do Controle Remoto (TCP 8765) configurada." -ForegroundColor Green
+    Remove-NetFirewallRule -Name 'SafePCKids_Remote_Control_mDNS' -ErrorAction SilentlyContinue
+    New-NetFirewallRule -Name 'SafePCKids_Remote_Control_mDNS' `
+        -DisplayName 'SafePCKids - Controle Remoto mDNS (5353)' `
+        -Direction Inbound -Action Allow -Protocol UDP -LocalPort 5353 -Profile Private -Enabled True | Out-Null
+    Write-Host "Regras de Firewall do Controle Remoto (TCP 8765 e UDP 5353) configuradas." -ForegroundColor Green
 } catch {
-    Write-Host "Aviso ao configurar Firewall do Controle Remoto (TCP 8765): $($_.Exception.Message)" -ForegroundColor DarkYellow
+    Write-Host "Aviso ao configurar Firewall do Controle Remoto (TCP 8765 / UDP 5353): $($_.Exception.Message)" -ForegroundColor DarkYellow
 }
 
 Write-Host ""

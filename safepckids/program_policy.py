@@ -36,6 +36,7 @@ def default_programs_config() -> dict:
                 "blocked_child_ids": [],
             }
         ],
+        "startup_by_child": {},
     }
 
 
@@ -64,6 +65,36 @@ def normalize_program_entry(prog: dict) -> dict:
     prog["enabled"] = bool(prog.get("enabled", True))
     prog["blocked_child_ids"] = blocked_ids
     return prog
+
+
+def normalize_startup_entry(entry: dict) -> dict:
+    """Garante chaves e tipos esperados para um programa de inicializacao por perfil."""
+    name = str(entry.get("name", "Programa")).strip() or "Programa"
+    executable = str(entry.get("executable", "")).strip().strip("\"'")
+    arguments = str(entry.get("arguments", "")).strip()
+    enabled = bool(entry.get("enabled", True))
+    return {
+        "name": name,
+        "executable": executable,
+        "arguments": arguments,
+        "enabled": enabled,
+    }
+
+
+def _normalize_startup_map(raw_map: object) -> dict[str, list[dict]]:
+    if not isinstance(raw_map, dict):
+        return {}
+    normalized: dict[str, list[dict]] = {}
+    for raw_cid, raw_items in raw_map.items():
+        cid = normalize_child_id(raw_cid)
+        if cid < 0 or not isinstance(raw_items, list):
+            continue
+        normalized[str(cid)] = [
+            normalize_startup_entry(item)
+            for item in raw_items
+            if isinstance(item, dict) and str(item.get("executable", "")).strip()
+        ]
+    return normalized
 
 
 def load_programs_config(config_path: Optional[Path] = None) -> dict:
@@ -95,6 +126,7 @@ def load_programs_config(config_path: Optional[Path] = None) -> dict:
                 normalized_programs.append(normalize_program_entry(p))
 
         data["programs"] = normalized_programs
+        data["startup_by_child"] = _normalize_startup_map(data.get("startup_by_child"))
         return data
     except Exception as e:
         logger.warning("Falha ao carregar configuracao de programas de %s: %s", target_path, e)
@@ -109,6 +141,7 @@ def save_programs_config(config_data: dict, config_path: Optional[Path] = None) 
         programs = config_data.get("programs", [])
         if isinstance(programs, list):
             config_data["programs"] = [normalize_program_entry(p) for p in programs if isinstance(p, dict)]
+        config_data["startup_by_child"] = _normalize_startup_map(config_data.get("startup_by_child"))
         target_path.write_text(json.dumps(config_data, indent=2, ensure_ascii=False), encoding="utf-8")
         return True
     except Exception as e:
@@ -151,6 +184,68 @@ def get_allowed_programs_for_child(config_data: dict, child_id: int | str) -> li
         return []
     programs = config_data.get("programs", [])
     return [p for p in programs if p.get("enabled", True) and is_program_allowed_for_child(p, cid)]
+
+
+def get_startup_programs_for_child(
+    config_data: dict,
+    child_id: int | str,
+    only_enabled: bool = False,
+) -> list[dict]:
+    """Retorna os programas configurados para iniciar junto ao perfil da crianca."""
+    cid = normalize_child_id(child_id)
+    if cid < 0:
+        return []
+    startup_map = config_data.get("startup_by_child", {})
+    if not isinstance(startup_map, dict):
+        return []
+    raw_items = startup_map.get(str(cid), [])
+    if not isinstance(raw_items, list):
+        return []
+    items = [
+        normalize_startup_entry(item)
+        for item in raw_items
+        if isinstance(item, dict) and str(item.get("executable", "")).strip()
+    ]
+    if only_enabled:
+        return [item for item in items if item.get("enabled", True)]
+    return items
+
+
+def set_startup_programs_for_child(
+    config_data: dict,
+    child_id: int | str,
+    entries: list[dict],
+) -> None:
+    """Define a lista de programas de inicializacao para o perfil da crianca."""
+    cid = normalize_child_id(child_id)
+    if cid < 0:
+        return
+    if not isinstance(config_data.get("startup_by_child"), dict):
+        config_data["startup_by_child"] = {}
+    config_data["startup_by_child"][str(cid)] = [
+        normalize_startup_entry(item)
+        for item in entries
+        if isinstance(item, dict) and str(item.get("executable", "")).strip()
+    ]
+
+
+def is_executable_allowed_for_child(
+    config_data: dict,
+    child_id: int | str,
+    executable: str,
+    name: str = "",
+) -> bool:
+    """Verifica se um executavel nao esta bloqueado em Programas Liberados para o perfil."""
+    blocked = get_blocked_programs_for_child(config_data, child_id)
+    if not blocked:
+        return True
+    candidate_names = extract_executable_names({"name": name, "executable": executable})
+    if not candidate_names:
+        return True
+    for prog in blocked:
+        if candidate_names & extract_executable_names(prog):
+            return False
+    return True
 
 
 def extract_executable_names(program: dict) -> set[str]:

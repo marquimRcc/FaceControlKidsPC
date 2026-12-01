@@ -460,6 +460,41 @@ class TestFilhosAgent(unittest.TestCase):
         self.assertEqual(tracker.current_child_id, 99)
         self.assertEqual(tracker.current_child_name, "Novo Filho")
 
+    def test_clear_child_resets_identity_after_lock_and_allows_immediate_reidentify(self):
+        from safepckids.session_transition_policy import decide_child_transition, TransitionDecision
+        tracker = QuotaTracker(self.store)
+        tracker.switch_child(1, "Miguel")
+        tracker.warned_10m = True
+
+        # Ao bloquear por fim de saldo, limpar o perfil ativo evita relock imediato
+        # quando outro perfil (ex: Pai) desbloquear em seguida.
+        tracker.clear_child()
+        self.assertIsNone(tracker.current_child_id)
+        self.assertEqual(tracker.current_child_name, "Nao identificado")
+        self.assertFalse(tracker.warned_10m)
+
+        decision = decide_child_transition(
+            tracker.current_child_id, [2], 1, 0.0, 2, observation_age_seconds=0.0
+        )
+        self.assertEqual(decision, TransitionDecision.SWITCH_CHILD)
+
+    def test_in_session_face_identifier_respects_interval_override(self):
+        from safepckids.filhos_agent import InSessionFaceIdentifier
+        identifier = InSessionFaceIdentifier(interval_seconds=120.0)
+        identifier.last_query_mono = time.monotonic() - 6.0
+
+        # Intervalo padrao (120s) nao dispara ainda
+        with patch("safepckids.filhos_agent.query_auth_service") as mock_query:
+            identifier.trigger_if_due()
+            mock_query.assert_not_called()
+
+        # Com override curto (5s) para perfil ainda nao identificado, dispara imediatamente
+        with patch("safepckids.filhos_agent.query_auth_service", return_value={"status": "NO_FACE"}) as mock_query:
+            identifier.trigger_if_due(interval_override=5.0)
+            if identifier.thread:
+                identifier.thread.join(timeout=1.0)
+            mock_query.assert_called_once()
+
 
 if __name__ == "__main__":
 

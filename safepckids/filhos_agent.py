@@ -404,9 +404,10 @@ class InSessionFaceIdentifier:
             self.pending_result = None
             return res
 
-    def trigger_if_due(self):
+    def trigger_if_due(self, interval_override: Optional[float] = None):
         now = time.monotonic()
-        if (now - self.last_query_mono) < self.interval:
+        effective_interval = self.interval if interval_override is None else interval_override
+        if (now - self.last_query_mono) < effective_interval:
             return
         if self.thread and self.thread.is_alive():
             return
@@ -454,6 +455,14 @@ class QuotaTracker:
             self.current_child_id = child_id
             self.current_child_name = child_name
             self.reset_warnings()
+
+    def clear_child(self):
+        """Limpa a identidade ativa ao bloquear a sessao para reidentificar no proximo desbloqueio."""
+        if self.current_child_id is not None:
+            logger.info("Limpando rastreamento de crianca ID %s (%s) ao bloquear sessao.", self.current_child_id, self.current_child_name)
+        self.current_child_id = None
+        self.current_child_name = "Nao identificado"
+        self.reset_warnings()
 
     def reset_warnings(self):
         self.warned_10m = False
@@ -625,6 +634,13 @@ def run_agent():
     last_heartbeat_mono = time.monotonic()
     last_process_check_mono = time.monotonic()
 
+    def _reset_session_identity() -> None:
+        nonlocal pending_switch_candidate_id, pending_switch_count
+        tracker.clear_child()
+        pending_switch_candidate_id = None
+        pending_switch_count = 0
+        identifier.check_result()
+
     # 2. Loop continuo de monitoramento (a cada 2 segundos)
     while True:
         try:
@@ -660,7 +676,10 @@ def run_agent():
             state = current_session_state()
             if state is SessionState.LOCKED:
                 dismiss_welcome_screen()
+                _reset_session_identity()
             if state is SessionState.ACTIVE and previous_session_state is not SessionState.ACTIVE:
+                if previous_session_state is SessionState.LOCKED:
+                    _reset_session_identity()
                 session_active_since_mono = time.monotonic()
                 last_active_time = time.monotonic()
                 identifier.last_query_mono = 0.0
@@ -736,6 +755,7 @@ def run_agent():
                                                icon="🔒", color="#F38BA8")
                                     time.sleep(1.2)
                                     lock_current_session()
+                                    _reset_session_identity()
                     elif status in ("ALLOW", "DENY_QUOTA", "DENY_NO_QUOTA", "DENY_CURFEW", "DENY_PAUSED"):
                         logger.warning("Decisao facial ignorada: resposta inconsistente ou antiga")
                     elif status == "ERROR_CAMERA":
@@ -753,8 +773,9 @@ def run_agent():
                             tracker.current_child_name,
                         )
 
-                # Agenda a proxima checagem facial
-                identifier.trigger_if_due()
+                # Agenda a proxima checagem facial (tenta rapido enquanto nao ha perfil identificado)
+                unidentified_retry = min(identifier.interval, 5.0) if tracker.current_child_id is None else None
+                identifier.trigger_if_due(interval_override=unidentified_retry)
 
                 # Checar se pausa remota esta ativa
                 if hasattr(store, "get_remote_pause_state"):
@@ -890,6 +911,7 @@ def run_agent():
                     # Verifica avisos e bloqueio automatico
                     locked = tracker.check_notifications_and_lock(rem) if tick.may_enforce_lock else False
                     if locked:
+                        _reset_session_identity()
                         # Se bloqueou, aguarda um pouco para estabilizar o lock
                         time.sleep(5.0)
                         last_active_time = time.monotonic()

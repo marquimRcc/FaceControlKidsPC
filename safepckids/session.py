@@ -26,6 +26,23 @@ def state_from_wts_flags(connect_state: int, session_flags: int) -> SessionState
     return SessionState.UNKNOWN
 
 
+def _resolve_windows_session_id(session_id: int | None) -> int | None:
+    """Resolve a sessao alvo no Windows; em Sessao 0 (SYSTEM), usa o console ativo."""
+    if session_id is not None:
+        return session_id
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    proc_sid = wintypes.DWORD()
+    if kernel32.ProcessIdToSessionId(kernel32.GetCurrentProcessId(), ctypes.byref(proc_sid)) and proc_sid.value == 0:
+        active_sid = int(kernel32.WTSGetActiveConsoleSessionId())
+        if active_sid in (0, 0xFFFFFFFF):
+            return None
+        return active_sid
+    return 0xFFFFFFFF
+
+
 def current_session_state(session_id: int | None = None) -> SessionState:
     """Consulta o bloqueio da sessão atual; falhas são sempre ``UNKNOWN``."""
     if os.name != "nt":
@@ -74,7 +91,9 @@ def current_session_state(session_id: int | None = None) -> SessionState:
     num_bytes = wintypes.DWORD()
     try:
         # WTSSessionInfoEx=25; WTS_CURRENT_SESSION=0xffffffff.
-        target_sid = 0xffffffff if session_id is None else session_id
+        target_sid = _resolve_windows_session_id(session_id)
+        if target_sid is None:
+            return SessionState.LOCKED
         ok = query(None, target_sid, 25, ctypes.byref(buffer), ctypes.byref(num_bytes))
         if not ok or not buffer.value or num_bytes.value < ctypes.sizeof(WTSINFOEX):
             return SessionState.UNKNOWN

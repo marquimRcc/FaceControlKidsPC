@@ -378,6 +378,30 @@ const SafePCKidsAPI = {
     } catch (e) {
       return { ok: false, error: e.message };
     }
+  },
+
+  async getChildStartupPrograms(childId) {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/children/${childId}/startup-programs?t=${Date.now()}`, {
+        headers: this.getHeaders()
+      });
+      return await res.json();
+    } catch (e) {
+      return { ok: false, startup_programs: [], allowed_programs: [], error: e.message };
+    }
+  },
+
+  async saveChildStartupPrograms(childId, startupPrograms) {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/children/${childId}/startup-programs`, {
+        method: "POST",
+        headers: this.getHeaders(),
+        body: JSON.stringify({ startup_programs: startupPrograms })
+      });
+      return await res.json();
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
   }
 };
 

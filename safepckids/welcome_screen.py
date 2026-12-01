@@ -24,7 +24,12 @@ from .avatar_utils import get_child_avatar_path
 from .children_pilot import child_pilot_database
 from .platform_paths import application_data_dir
 from .storage import Storage
-from .program_policy import is_program_allowed_for_child
+from .program_policy import (
+    default_programs_config,
+    get_startup_programs_for_child,
+    is_executable_allowed_for_child,
+    load_programs_config as _policy_load_programs_config,
+)
 
 CONFIG_FILE = application_data_dir() / "programas_inicializar.json"
 LAST_UNLOCK_FILE = application_data_dir() / "last_unlock.json"
@@ -97,48 +102,8 @@ def is_process_running_in_current_session(exe_name: str) -> bool:
         return False
 
 
-def default_programs_config() -> dict:
-    return {
-        "enabled": True,
-        "description": "Lista de programas a inicializar automaticamente apos o desbloqueio facial",
-        "programs": [
-            {
-                "name": "Brave",
-                "executable": r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
-                "arguments": "",
-                "enabled": True,
-            }
-        ],
-    }
-
-
 def load_programs_config() -> dict:
-    default_config = default_programs_config()
-    if not CONFIG_FILE.exists():
-        try:
-            CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-            CONFIG_FILE.write_text(json.dumps(default_config, indent=2, ensure_ascii=False), encoding="utf-8")
-        except Exception:
-            pass
-        return default_config
-
-    try:
-        data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-        changed = False
-        for prog in data.get("programs", []):
-            if "youtubekids.com" in prog.get("arguments", "").lower():
-                prog["arguments"] = ""
-                if "youtube" in prog.get("name", "").lower():
-                    prog["name"] = "Brave"
-                changed = True
-        if changed:
-            try:
-                CONFIG_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-            except Exception:
-                pass
-        return data
-    except Exception:
-        return default_config
+    return _policy_load_programs_config(CONFIG_FILE)
 
 
 _programs_launched = False
@@ -186,21 +151,22 @@ def launch_configured_programs():
         return
 
     cfg = load_programs_config()
-    if not cfg.get("enabled", False):
+    if not cfg.get("startup_enabled", True):
         return
 
     cid, child_name, _ = get_current_child_info()
+    if cid is None:
+        logger.info("Nenhum perfil infantil autenticado; inicializacao automatica ignorada.")
+        return
 
-    programs = cfg.get("programs", [])
-    for prog in programs:
-        if not prog.get("enabled", False):
-            continue
-        if cid is not None and not is_program_allowed_for_child(prog, cid):
-            logger.info("Programa '%s' nao esta liberado para o perfil %s (ID %s). Ignorando inicializacao.", prog.get("name"), child_name, cid)
-            continue
+    startup_programs = get_startup_programs_for_child(cfg, cid, only_enabled=True)
+    for prog in startup_programs:
         exe = prog.get("executable", "").strip()
         args = prog.get("arguments", "").strip()
         if not exe:
+            continue
+        if not is_executable_allowed_for_child(cfg, cid, exe, prog.get("name", "")):
+            logger.info("Programa '%s' nao esta liberado para o perfil %s (ID %s). Ignorando inicializacao.", prog.get("name"), child_name, cid)
             continue
         if not Path(exe).is_file():
             logger.warning("Programa configurado nao encontrado: %s", exe)

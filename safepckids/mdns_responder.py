@@ -6,10 +6,12 @@ sem depender de reserva DHCP no roteador.
 """
 from __future__ import annotations
 
+import errno
 import logging
 import socket
 import struct
 import threading
+import time
 from typing import Callable, Optional
 
 logger = logging.getLogger("safepckids.mdns")
@@ -74,25 +76,46 @@ def build_mdns_a_response(hostname: str, ip_address: str, ttl: int = 60) -> byte
     return header + answer
 
 
-def should_answer_mdns_query(packet: bytes, target_hostname: str) -> bool:
-    """Retorna True se o pacote DNS for uma consulta A/ANY para target_hostname."""
-    if len(packet) < 12:
+def _is_usable_lan_ip(ip_address: str) -> bool:
+    """Retorna True para IPv4 utilizavel na LAN (ignora loopback, unspecified e APIPA)."""
+    ip = str(ip_address or "").strip()
+    if not ip or ip == "0.0.0.0" or ip.startswith("127.") or ip.startswith("169.254."):
         return False
+    try:
+        socket.inet_aton(ip)
+        return True
+    except OSError:
+        return False
+
+
+def _match_mdns_question(packet: bytes, target_hostname: str) -> tuple[bool, bool]:
+    """Retorna (matched, unicast_requested) para consulta A/ANY de target_hostname."""
+    if len(packet) < 12:
+        return False, False
     _, flags, qdcount, _, _, _ = struct.unpack("!HHHHHH", packet[:12])
     if (flags & 0x8000) != 0 or qdcount == 0 or qdcount > 32:
-        return False
+        return False, False
 
     target = target_hostname.strip(".").lower()
     offset = 12
+    matched = False
+    wants_unicast = False
     for _ in range(qdcount):
         qname, offset = _decode_dns_name(packet, offset)
         if offset + 4 > len(packet):
-            return False
+            return False, False
         qtype, qclass = struct.unpack("!HH", packet[offset : offset + 4])
         offset += 4
         if qname == target and qtype in (1, 255) and (qclass & 0x7FFF) in (1, 255):
-            return True
-    return False
+            matched = True
+            if (qclass & 0x8000) != 0:
+                wants_unicast = True
+    return matched, wants_unicast
+
+
+def should_answer_mdns_query(packet: bytes, target_hostname: str) -> bool:
+    """Retorna True se o pacote DNS for uma consulta A/ANY para target_hostname."""
+    return _match_mdns_question(packet, target_hostname)[0]
 
 
 def _default_local_ip() -> str:
@@ -111,12 +134,39 @@ class MdnsResponder:
         self,
         hostname: str = DEFAULT_REMOTE_HOSTNAME,
         ip_provider: Optional[Callable[[], str]] = None,
+        announce_interval: float = 30.0,
     ) -> None:
         self.hostname = hostname.strip(".").lower()
         self._ip_provider = ip_provider or _default_local_ip
+        self._announce_interval = max(5.0, float(announce_interval))
         self._stop_event = threading.Event()
         self._sock: Optional[socket.socket] = None
         self._thread: Optional[threading.Thread] = None
+        self._joined_ip: Optional[str] = None
+        self._last_announce_mono: float = 0.0
+
+    def _configure_multicast(self, sock: socket.socket, local_ip: str) -> Optional[str]:
+        """Associa o grupo multicast mDNS e a interface de saida para o IP da LAN."""
+        usable = _is_usable_lan_ip(local_ip)
+        iface_ip = local_ip if usable else "0.0.0.0"
+        mreq = struct.pack("4s4s", socket.inet_aton(MDNS_ADDR), socket.inet_aton(iface_ip))
+        try:
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+        except OSError as exc:
+            # Windows/POSIX retornam WSAEADDRINUSE/EADDRINUSE se ja associado nesta interface.
+            if getattr(exc, "winerror", None) != 10048 and exc.errno not in (errno.EADDRINUSE, errno.EADDRNOTAVAIL):
+                mreq_any = struct.pack("4s4s", socket.inet_aton(MDNS_ADDR), socket.inet_aton("0.0.0.0"))
+                try:
+                    sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq_any)
+                except OSError:
+                    pass
+        if usable:
+            try:
+                sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(local_ip))
+            except OSError:
+                pass
+            return local_ip
+        return None
 
     def start(self) -> bool:
         if self._thread is not None and self._thread.is_alive():
@@ -130,17 +180,7 @@ class MdnsResponder:
                 except OSError:
                     pass
             sock.bind(("", MDNS_PORT))
-            local_ip = self._ip_provider()
-            mreq = struct.pack(
-                "4s4s",
-                socket.inet_aton(MDNS_ADDR),
-                socket.inet_aton(local_ip if local_ip != "127.0.0.1" else "0.0.0.0"),
-            )
-            try:
-                sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
-            except OSError:
-                mreq_any = struct.pack("4s4s", socket.inet_aton(MDNS_ADDR), socket.inet_aton("0.0.0.0"))
-                sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq_any)
+            self._joined_ip = self._configure_multicast(sock, self._ip_provider())
             sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
             sock.settimeout(1.0)
             self._sock = sock
@@ -160,28 +200,54 @@ class MdnsResponder:
             return
         try:
             ip = self._ip_provider()
-            if ip and ip != "127.0.0.1":
+            if _is_usable_lan_ip(ip):
                 payload = build_mdns_a_response(self.hostname, ip)
                 self._sock.sendto(payload, (MDNS_ADDR, MDNS_PORT))
+                self._last_announce_mono = time.monotonic()
         except Exception as exc:
             logger.debug("Falha ao anunciar mDNS: %s", exc)
 
+    def _sync_network(self) -> None:
+        """Reassocia multicast se o IP mudou (ex.: DHCP pos-boot) e re-anuncia periodicamente."""
+        if self._sock is None:
+            return
+        ip = self._ip_provider()
+        if not _is_usable_lan_ip(ip):
+            return
+        ip_changed = ip != self._joined_ip
+        if ip_changed:
+            self._joined_ip = self._configure_multicast(self._sock, ip)
+        if ip_changed or (time.monotonic() - self._last_announce_mono) >= self._announce_interval:
+            self.announce()
+
     def _serve_loop(self) -> None:
         while not self._stop_event.is_set() and self._sock is not None:
+            self._sync_network()
             try:
                 data, addr = self._sock.recvfrom(2048)
             except socket.timeout:
                 continue
-            except OSError:
-                break
-            if should_answer_mdns_query(data, self.hostname):
+            except OSError as exc:
+                if self._stop_event.is_set():
+                    break
+                if getattr(exc, "winerror", None) == 10038 or exc.errno in (errno.EBADF, errno.ENOTSOCK):
+                    break
+                self._stop_event.wait(0.2)
+                continue
+            matched, wants_unicast = _match_mdns_question(data, self.hostname)
+            if matched:
                 ip = self._ip_provider()
-                if ip and ip != "127.0.0.1":
+                if _is_usable_lan_ip(ip):
+                    payload = build_mdns_a_response(self.hostname, ip)
                     try:
-                        payload = build_mdns_a_response(self.hostname, ip)
                         self._sock.sendto(payload, (MDNS_ADDR, MDNS_PORT))
                     except OSError:
                         pass
+                    if wants_unicast or addr[1] != MDNS_PORT:
+                        try:
+                            self._sock.sendto(payload, addr)
+                        except OSError:
+                            pass
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -191,3 +257,4 @@ class MdnsResponder:
             except OSError:
                 pass
             self._sock = None
+        self._joined_ip = None

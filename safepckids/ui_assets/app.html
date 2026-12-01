@@ -803,10 +803,79 @@
       </div>
 
       <div class="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-slate-800 shrink-0">
-        <span class="text-[11px] text-slate-400">Programas desmarcados são bloqueados e encerrados na sessão deste perfil.</span>
+        <span class="text-[11px] text-slate-400">Define apenas permissões de uso (não abre todos no login). Para abrir ao entrar, use "🚀 Inicialização".</span>
         <div class="flex items-center space-x-2">
           <button type="button" onclick="closeProgramsModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition-all">Cancelar</button>
           <button type="button" id="saveProgramsBtn" onclick="saveChildProgramsModal()" class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold shadow-md active:scale-95 transition-all">Salvar Permissões</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ======================================================== -->
+  <!-- MODAL: PROGRAMAS NA INICIALIZACAO POR PERFIL             -->
+  <!-- ======================================================== -->
+  <div id="startupProgramsModal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl glass-panel rounded-3xl p-6 border border-slate-700 space-y-4 shadow-2xl max-h-[90vh] flex flex-col">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 shrink-0">
+        <div>
+          <h3 class="text-base font-bold text-white">🚀 Programas na Inicialização</h3>
+          <p id="startupChildSubtitle" class="text-xs text-slate-400">Defina o que abre automaticamente quando este perfil desbloquear o PC.</p>
+        </div>
+        <button type="button" onclick="closeStartupProgramsModal()" class="text-slate-400 hover:text-white text-lg">✕</button>
+      </div>
+
+      <!-- Barra de Acoes Rapidas -->
+      <div class="flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="toggleAddStartupForm()" class="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-xs font-semibold text-cyan-300 border border-cyan-500/40 transition-all active:scale-95">
+            + Adicionar à Inicialização
+          </button>
+          <button type="button" onclick="addBraveYouTubeKidsPreset()" class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-xs font-semibold text-amber-300 border border-amber-500/40 transition-all active:scale-95" title="Adiciona o Brave abrindo direto no YouTube Kids">
+            🎬 Brave no YouTube Kids
+          </button>
+        </div>
+      </div>
+
+      <!-- Formulario Inline: Adicionar / Editar Programa de Inicializacao -->
+      <div id="addStartupForm" class="hidden rounded-2xl bg-slate-900/90 border border-slate-700/80 p-3.5 space-y-2.5 shrink-0">
+        <div>
+          <label class="block text-[10px] font-semibold text-slate-400 mb-1">Escolher de Programas Liberados (opcional)</label>
+          <select id="startupCatalogSelect" onchange="applyStartupCatalogSelection(this.value)" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white focus:border-cyan-400 focus:outline-none">
+            <option value="">-- Selecione um programa liberado ou preencha abaixo --</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-400 mb-1">Nome na Inicialização</label>
+            <input id="startupProgramName" type="text" placeholder="Ex: Brave (YouTube Kids)" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white focus:border-cyan-400 focus:outline-none">
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold text-slate-400 mb-1">Executável (.exe) ou Caminho</label>
+            <input id="startupProgramExe" type="text" placeholder="Ex: C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white focus:border-cyan-400 focus:outline-none">
+          </div>
+        </div>
+        <div>
+          <label class="block text-[10px] font-semibold text-slate-400 mb-1">Argumentos ou URL Inicial (opcional)</label>
+          <input id="startupProgramArgs" type="text" placeholder="Ex: https://www.youtubekids.com/" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white focus:border-cyan-400 focus:outline-none">
+        </div>
+        <div class="flex items-center justify-end gap-2">
+          <button type="button" onclick="toggleAddStartupForm(false)" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 transition-all">Cancelar</button>
+          <button type="button" id="startupFormSubmitBtn" onclick="submitStartupFormItem()" class="px-3.5 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition-all active:scale-95">Adicionar Item</button>
+        </div>
+      </div>
+
+      <!-- Lista de Programas de Inicializacao -->
+      <div id="startupListContainer" class="space-y-2 overflow-y-auto max-h-[340px] pr-1 flex-1">
+        <!-- Injetado dinamicamente via JavaScript -->
+      </div>
+
+      <div class="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-slate-800 shrink-0">
+        <span class="text-[11px] text-slate-400">Somente os itens ativos acima abrem automaticamente ao desbloquear este perfil.</span>
+        <div class="flex items-center space-x-2">
+          <button type="button" onclick="closeStartupProgramsModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition-all">Cancelar</button>
+          <button type="button" id="saveStartupBtn" onclick="saveChildStartupProgramsModal()" class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold shadow-md active:scale-95 transition-all">Salvar Inicialização</button>
         </div>
       </div>
     </div>
@@ -935,6 +1004,11 @@
     let activeProgramsChildName = "";
     let programsModalItems = [];
     let programsPolicyEnabled = true;
+    let activeStartupChildId = null;
+    let activeStartupChildName = "";
+    let startupModalItems = [];
+    let startupAllowedPrograms = [];
+    let editingStartupIndex = null;
     window.avatarTimestamps = {};
 
     function escapeHtml(value) {
@@ -1250,7 +1324,8 @@
               <button onclick="injectBonus(${c.id}, 15)" class="flex-1 min-w-[54px] py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-cyan-300 border border-cyan-500/30 transition-all active:scale-95" title="Adicionar 15 minutos">+15m</button>
               <button onclick="injectBonus(${c.id}, 30)" class="flex-1 min-w-[54px] py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-cyan-300 border border-cyan-500/30 transition-all active:scale-95" title="Adicionar 30 minutos">+30m</button>
               <button onclick="injectBonus(${c.id}, -15)" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-amber-300 border border-amber-500/30 transition-all active:scale-95" title="Subtrair 15 minutos">-15m</button>
-              <button onclick="openProgramsModal(${c.id}, '${displayName.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}')" class="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-semibold text-emerald-300 border border-emerald-500/40 transition-all active:scale-95" title="Gerenciar programas liberados para este perfil">🎮 Programas${typeof c.programs_total_count === "number" && c.programs_total_count > 0 ? ` (${c.programs_allowed_count ?? 0}/${c.programs_total_count})` : ""}</button>
+              <button onclick="openProgramsModal(${c.id}, '${displayName.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}')" class="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-semibold text-emerald-300 border border-emerald-500/40 transition-all active:scale-95" title="Gerenciar programas permitidos para este perfil (não inicia sozinho no login)">🎮 Liberados${typeof c.programs_total_count === "number" && c.programs_total_count > 0 ? ` (${c.programs_allowed_count ?? 0}/${c.programs_total_count})` : ""}</button>
+              <button onclick="openStartupProgramsModal(${c.id}, '${displayName.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}')" class="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-xs font-semibold text-cyan-300 border border-cyan-500/40 transition-all active:scale-95" title="Configurar programas que iniciam automaticamente com este perfil">🚀 Inicialização${typeof c.startup_programs_count === "number" && c.startup_programs_count > 0 ? ` (${c.startup_programs_count})` : ""}</button>
               <button onclick="openPhotoGalleryModal(${c.id}, '${displayName.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}')" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 border border-slate-700 transition-all" title="Ver 12 Fotos / Escolher Avatar">🖼️ 12 Fotos</button>
               <button onclick="deleteChildProfile(${c.id}, '${displayName.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}')" class="px-2.5 py-1.5 rounded-xl bg-red-950/40 hover:bg-red-900/60 text-xs text-red-400 border border-red-500/30 transition-all" title="Excluir Perfil">🗑️</button>
             </div>
@@ -1333,8 +1408,8 @@
 
       if (subtitle) {
         subtitle.innerText = activeProgramsChildName
-          ? `Perfil de ${activeProgramsChildName} (#${childId}): marque os programas permitidos.`
-          : `Perfil #${childId}: marque os programas permitidos.`;
+          ? `Perfil de ${activeProgramsChildName} (#${childId}): marque os programas permitidos (não abre todos na inicialização).`
+          : `Perfil #${childId}: marque os programas permitidos (não abre todos na inicialização).`;
       }
       if (listEl) {
         listEl.innerHTML = "<p class='text-xs text-slate-400 p-6 text-center animate-pulse'>Carregando catálogo de programas...</p>";
@@ -1547,6 +1622,267 @@
       activeProgramsChildId = null;
       activeProgramsChildName = "";
       programsModalItems = [];
+    }
+
+    async function openStartupProgramsModal(childId, childName) {
+      activeStartupChildId = childId;
+      activeStartupChildName = childName || "";
+      startupModalItems = [];
+      startupAllowedPrograms = [];
+      editingStartupIndex = null;
+
+      const modal = document.getElementById("startupProgramsModal");
+      const subtitle = document.getElementById("startupChildSubtitle");
+      const listEl = document.getElementById("startupListContainer");
+      toggleAddStartupForm(false);
+
+      if (subtitle) {
+        subtitle.innerText = activeStartupChildName
+          ? `Perfil de ${activeStartupChildName} (#${childId}): programas que iniciam automaticamente ao desbloquear.`
+          : `Perfil #${childId}: programas que iniciam automaticamente ao desbloquear.`;
+      }
+      if (listEl) {
+        listEl.innerHTML = "<p class='text-xs text-slate-400 p-6 text-center animate-pulse'>Carregando inicialização do perfil...</p>";
+      }
+      if (modal) modal.classList.remove("hidden");
+
+      const res = await SafePCKidsAPI.getChildStartupPrograms(childId);
+      if (activeStartupChildId !== childId) return;
+
+      if (!res || !res.ok) {
+        if (listEl) {
+          listEl.innerHTML = `<p class='text-xs text-rose-400 p-6 text-center'>${escapeHtml((res && res.error) || "Erro ao carregar programas de inicialização.")}</p>`;
+        }
+        return;
+      }
+
+      startupModalItems = (res.startup_programs || []).map(p => ({ ...p, enabled: p.enabled !== false }));
+      startupAllowedPrograms = res.allowed_programs || [];
+      populateStartupCatalogSelect();
+      renderStartupProgramsList();
+    }
+
+    function populateStartupCatalogSelect() {
+      const select = document.getElementById("startupCatalogSelect");
+      if (!select) return;
+      let opts = '<option value="">-- Selecione um programa liberado ou preencha abaixo --</option>';
+      startupAllowedPrograms.forEach((p, idx) => {
+        opts += `<option value="${idx}">${escapeHtml(p.name || "Programa")}</option>`;
+      });
+      select.innerHTML = opts;
+    }
+
+    function applyStartupCatalogSelection(idxStr) {
+      if (idxStr === "" || idxStr === null || idxStr === undefined) return;
+      const item = startupAllowedPrograms[Number(idxStr)];
+      if (!item) return;
+      const nameInput = document.getElementById("startupProgramName");
+      const exeInput = document.getElementById("startupProgramExe");
+      if (nameInput && !nameInput.value.trim()) nameInput.value = item.name || "";
+      if (exeInput) exeInput.value = item.executable || "";
+    }
+
+    function renderStartupProgramsList() {
+      const listEl = document.getElementById("startupListContainer");
+      if (!listEl) return;
+
+      if (!startupModalItems || startupModalItems.length === 0) {
+        listEl.innerHTML = "<div class='p-6 text-center space-y-2 rounded-2xl bg-slate-900/50 border border-slate-800'><p class='text-xs text-slate-300'>Nenhum programa configurado para iniciar automaticamente neste perfil.</p><p class='text-[11px] text-slate-400'>Os programas em \"Programas Liberados\" não abrem todos de uma vez. Use <strong>🎬 Brave no YouTube Kids</strong> ou <strong>+ Adicionar à Inicialização</strong> acima.</p></div>";
+        return;
+      }
+
+      let html = "";
+      startupModalItems.forEach((p, idx) => {
+        const enabled = p.enabled !== false;
+        const safeName = escapeHtml(p.name || "Programa");
+        const safeExe = escapeHtml(p.executable || "");
+        const safeArgs = escapeHtml(p.arguments || "");
+        const blockedWarning = p.allowed === false
+          ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30">⚠ Bloqueado nos Liberados</span>'
+          : "";
+        html += `
+          <div class="flex items-center justify-between gap-3 p-3 rounded-2xl bg-slate-900/80 border ${enabled ? 'border-cyan-500/35' : 'border-slate-800'} transition-all">
+            <label class="flex items-start space-x-3 cursor-pointer flex-1 min-w-0">
+              <input type="checkbox" ${enabled ? "checked" : ""} onchange="toggleStartupProgramEnabled(${idx}, this.checked)" class="mt-0.5 w-4 h-4 rounded border-slate-600 bg-slate-950 text-cyan-400 focus:ring-cyan-400 cursor-pointer">
+              <div class="min-w-0 flex-1 space-y-0.5">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-xs font-bold text-white truncate">${safeName}</span>
+                  ${blockedWarning}
+                </div>
+                <p class="text-[10px] text-slate-400 font-mono truncate" title="${safeExe}">${safeExe}</p>
+                ${safeArgs ? `<p class="text-[10px] text-cyan-300 font-mono truncate" title="${safeArgs}">Args/URL: ${safeArgs}</p>` : ""}
+              </div>
+            </label>
+            <div class="flex items-center space-x-1.5 shrink-0">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${enabled ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30' : 'bg-slate-800 text-slate-400 border border-slate-700'}">
+                ${enabled ? "▶ Inicia" : "⏸ Pausado"}
+              </span>
+              <button type="button" onclick="editStartupProgramItem(${idx})" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 border border-slate-700 transition-all" title="Editar programa ou URL">✏️</button>
+              <button type="button" onclick="removeStartupProgramItem(${idx})" class="px-2 py-1 rounded-lg bg-red-950/40 hover:bg-red-900/60 text-[11px] text-red-400 border border-red-500/20 transition-all" title="Remover da inicialização deste perfil">🗑️</button>
+            </div>
+          </div>
+        `;
+      });
+      listEl.innerHTML = html;
+    }
+
+    function toggleStartupProgramEnabled(idx, checked) {
+      if (!startupModalItems[idx]) return;
+      startupModalItems[idx].enabled = !!checked;
+      renderStartupProgramsList();
+    }
+
+    function toggleAddStartupForm(forceState = null) {
+      const form = document.getElementById("addStartupForm");
+      const submitBtn = document.getElementById("startupFormSubmitBtn");
+      const select = document.getElementById("startupCatalogSelect");
+      const nameInput = document.getElementById("startupProgramName");
+      const exeInput = document.getElementById("startupProgramExe");
+      const argsInput = document.getElementById("startupProgramArgs");
+      if (!form) return;
+
+      const shouldShow = (forceState === null) ? form.classList.contains("hidden") : !!forceState;
+      form.classList.toggle("hidden", !shouldShow);
+
+      if (shouldShow) {
+        if (submitBtn) submitBtn.innerText = editingStartupIndex !== null ? "Atualizar Item" : "Adicionar Item";
+        if (nameInput) nameInput.focus();
+      } else {
+        editingStartupIndex = null;
+        if (select) select.value = "";
+        if (nameInput) nameInput.value = "";
+        if (exeInput) exeInput.value = "";
+        if (argsInput) argsInput.value = "";
+        if (submitBtn) submitBtn.innerText = "Adicionar Item";
+      }
+    }
+
+    function editStartupProgramItem(idx) {
+      const item = startupModalItems[idx];
+      if (!item) return;
+      editingStartupIndex = idx;
+      toggleAddStartupForm(true);
+      const nameInput = document.getElementById("startupProgramName");
+      const exeInput = document.getElementById("startupProgramExe");
+      const argsInput = document.getElementById("startupProgramArgs");
+      if (nameInput) nameInput.value = item.name || "";
+      if (exeInput) exeInput.value = item.executable || "";
+      if (argsInput) argsInput.value = item.arguments || "";
+    }
+
+    function submitStartupFormItem() {
+      const nameInput = document.getElementById("startupProgramName");
+      const exeInput = document.getElementById("startupProgramExe");
+      const argsInput = document.getElementById("startupProgramArgs");
+      const name = nameInput ? nameInput.value.trim() : "";
+      const executable = exeInput ? exeInput.value.trim().replace(/^["']|["']$/g, "") : "";
+      const args = argsInput ? argsInput.value.trim() : "";
+
+      if (!executable) {
+        showToast("Informe o executável (.exe) ou caminho do programa.");
+        if (exeInput) exeInput.focus();
+        return;
+      }
+
+      const entry = {
+        name: name || executable.split(/[\\/]/).pop() || "Programa",
+        executable,
+        arguments: args,
+        enabled: true,
+        allowed: true
+      };
+
+      if (editingStartupIndex !== null && startupModalItems[editingStartupIndex]) {
+        entry.enabled = startupModalItems[editingStartupIndex].enabled !== false;
+        startupModalItems[editingStartupIndex] = entry;
+      } else {
+        startupModalItems.push(entry);
+      }
+
+      toggleAddStartupForm(false);
+      renderStartupProgramsList();
+    }
+
+    function addBraveYouTubeKidsPreset() {
+      const braveFromCatalog = startupAllowedPrograms.find(p =>
+        String(p.name || "").toLowerCase().includes("brave") ||
+        String(p.executable || "").toLowerCase().endsWith("brave.exe")
+      );
+      const braveExe = (braveFromCatalog && braveFromCatalog.executable)
+        || "C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe";
+      const ytUrl = "https://www.youtubekids.com/";
+
+      const existingIdx = startupModalItems.findIndex(p =>
+        String(p.executable || "").toLowerCase().endsWith("brave.exe")
+      );
+      if (existingIdx >= 0) {
+        startupModalItems[existingIdx].name = "Brave (YouTube Kids)";
+        startupModalItems[existingIdx].arguments = ytUrl;
+        startupModalItems[existingIdx].enabled = true;
+        showToast("Brave atualizado para abrir no YouTube Kids. Clique em Salvar Inicialização.");
+      } else {
+        startupModalItems.push({
+          name: "Brave (YouTube Kids)",
+          executable: braveExe,
+          arguments: ytUrl,
+          enabled: true,
+          allowed: true
+        });
+        showToast("Brave no YouTube Kids adicionado. Clique em Salvar Inicialização.");
+      }
+      renderStartupProgramsList();
+    }
+
+    function removeStartupProgramItem(idx) {
+      if (!startupModalItems[idx]) return;
+      startupModalItems.splice(idx, 1);
+      if (editingStartupIndex === idx) {
+        toggleAddStartupForm(false);
+      }
+      renderStartupProgramsList();
+    }
+
+    async function saveChildStartupProgramsModal() {
+      if (!activeStartupChildId) return;
+      const btn = document.getElementById("saveStartupBtn");
+      if (btn) {
+        btn.disabled = true;
+        btn.innerText = "Salvando...";
+      }
+      try {
+        const payload = startupModalItems.map(p => ({
+          name: p.name,
+          executable: p.executable,
+          arguments: p.arguments || "",
+          enabled: p.enabled !== false
+        }));
+        const res = await SafePCKidsAPI.saveChildStartupPrograms(activeStartupChildId, payload);
+        if (res && res.ok) {
+          showToast(`Inicialização de '${activeStartupChildName || "#" + activeStartupChildId}' salva!`);
+          closeStartupProgramsModal();
+          if (typeof syncDashboardData === "function") syncDashboardData();
+        } else {
+          showToast((res && res.error) || "Erro ao salvar inicialização do perfil.");
+        }
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = "Salvar Inicialização";
+        }
+      }
+    }
+
+    function closeStartupProgramsModal() {
+      const modal = document.getElementById("startupProgramsModal");
+      const listEl = document.getElementById("startupListContainer");
+      toggleAddStartupForm(false);
+      if (listEl) listEl.innerHTML = "";
+      if (modal) modal.classList.add("hidden");
+      activeStartupChildId = null;
+      activeStartupChildName = "";
+      startupModalItems = [];
+      startupAllowedPrograms = [];
+      editingStartupIndex = null;
     }
 
     async function selectActivePhoto(childId, photoIndex) {
@@ -2173,7 +2509,14 @@
         return;
       }
 
-      // 2. Prioridade: Modal de Programas Liberados (fechar com Esc)
+      // 2. Prioridade: Modal de Programas Liberados ou Inicializacao (fechar com Esc)
+      const startupProgramsModal = document.getElementById("startupProgramsModal");
+      if (startupProgramsModal && !startupProgramsModal.classList.contains("hidden") && e.key === "Escape") {
+        e.preventDefault();
+        closeStartupProgramsModal();
+        return;
+      }
+
       const programsModal = document.getElementById("programsModal");
       if (programsModal && !programsModal.classList.contains("hidden") && e.key === "Escape") {
         e.preventDefault();

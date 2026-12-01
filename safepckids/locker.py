@@ -15,9 +15,16 @@ def lock_current_session(session_id: str | None = None):
     if os.name=="nt":
         import ctypes
         result = ctypes.windll.user32.LockWorkStation()
-        if result == 0:
-            raise RuntimeError("Falha ao solicitar bloqueio ao Windows")
-        return
+        if result != 0:
+            return
+        # Em Sessao 0 (SYSTEM / SafePCKidsBootAuth), LockWorkStation falha; desconecta o console ativo.
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        active_sid = int(kernel32.WTSGetActiveConsoleSessionId())
+        if active_sid not in (0, 0xFFFFFFFF):
+            wts = ctypes.WinDLL("wtsapi32", use_last_error=True)
+            if hasattr(wts, "WTSDisconnectSession") and wts.WTSDisconnectSession(None, active_sid, False):
+                return
+        raise RuntimeError("Falha ao solicitar bloqueio ao Windows")
     if os.name=="posix":
         command = ["loginctl", "lock-session"]
         session_id = _validated_session_id(session_id)

@@ -46,9 +46,13 @@ class TestWelcomeScreen(unittest.TestCase):
     def test_launch_configured_programs_skips_running_process(self):
         with patch.dict(os.environ, {"USERNAME": "Filhos", "SAFEPCKIDS_TEST_ACTIVE_USER": "filhos"}), \
              patch.object(welcome_screen, "is_active_console_user_filhos", return_value=True), \
+             patch.object(welcome_screen, "get_current_child_info", return_value=(1, "Miguel", 3600)), \
              patch.object(welcome_screen, "load_programs_config", return_value={
                  "enabled": True,
-                 "programs": [{"executable": "C:\\Windows\\notepad.exe", "arguments": "", "enabled": True}]
+                 "programs": [],
+                 "startup_by_child": {
+                     "1": [{"name": "Notepad", "executable": "C:\\Windows\\notepad.exe", "arguments": "", "enabled": True}]
+                 },
              }), \
              patch("pathlib.Path.is_file", return_value=True), \
              patch.object(welcome_screen, "is_process_running_in_current_session", return_value=True), \
@@ -60,16 +64,28 @@ class TestWelcomeScreen(unittest.TestCase):
     def test_launch_configured_programs_runs_when_not_in_session(self):
         with patch.dict(os.environ, {"USERNAME": "Filhos", "SAFEPCKIDS_TEST_ACTIVE_USER": "filhos"}), \
              patch.object(welcome_screen, "is_active_console_user_filhos", return_value=True), \
+             patch.object(welcome_screen, "get_current_child_info", return_value=(1, "Miguel", 3600)), \
              patch.object(welcome_screen, "load_programs_config", return_value={
                  "enabled": True,
-                 "programs": [{"executable": "C:\\Windows\\notepad.exe", "arguments": "", "enabled": True}]
+                 "programs": [],
+                 "startup_by_child": {
+                     "1": [{
+                         "name": "Brave (YouTube Kids)",
+                         "executable": "C:\\Windows\\notepad.exe",
+                         "arguments": "https://www.youtubekids.com/",
+                         "enabled": True,
+                     }]
+                 },
              }), \
              patch("pathlib.Path.is_file", return_value=True), \
              patch.object(welcome_screen, "is_process_running_in_current_session", return_value=False), \
              patch("subprocess.Popen") as mock_popen:
             welcome_screen._programs_launched = False
             welcome_screen.launch_configured_programs()
-            mock_popen.assert_called_once_with(["C:\\Windows\\notepad.exe"], shell=False)
+            mock_popen.assert_called_once_with(
+                ["C:\\Windows\\notepad.exe", "https://www.youtubekids.com/"],
+                shell=False,
+            )
 
     def test_programs_only_launch_for_identified_child(self):
         fake_root = Mock()
@@ -223,25 +239,43 @@ class TestWelcomeScreen(unittest.TestCase):
     def test_launch_configured_programs_filters_blocked_child(self):
         with tempfile.TemporaryDirectory() as td:
             cfg_file = Path(td) / "programas.json"
+            roblox_exe = str(Path(td) / "roblox.exe")
+            brave_exe = str(Path(td) / "brave.exe")
             cfg_file.write_text(json.dumps({
                 "enabled": True,
                 "programs": [
                     {
                         "name": "Roblox",
-                        "executable": str(Path(td) / "roblox.exe"),
+                        "executable": roblox_exe,
                         "enabled": True,
                         "blocked_child_ids": [1],
                     },
                     {
                         "name": "Brave",
-                        "executable": str(Path(td) / "brave.exe"),
+                        "executable": brave_exe,
                         "enabled": True,
                         "blocked_child_ids": [],
                     },
-                ]
+                ],
+                "startup_by_child": {
+                    "1": [
+                        {
+                            "name": "Roblox",
+                            "executable": roblox_exe,
+                            "arguments": "",
+                            "enabled": True,
+                        },
+                        {
+                            "name": "Brave (YouTube Kids)",
+                            "executable": brave_exe,
+                            "arguments": "https://www.youtubekids.com/",
+                            "enabled": True,
+                        },
+                    ]
+                },
             }), encoding="utf-8")
-            (Path(td) / "roblox.exe").write_text("", encoding="utf-8")
-            (Path(td) / "brave.exe").write_text("", encoding="utf-8")
+            Path(roblox_exe).write_text("", encoding="utf-8")
+            Path(brave_exe).write_text("", encoding="utf-8")
 
             with patch("safepckids.welcome_screen.CONFIG_FILE", cfg_file), \
                  patch("safepckids.welcome_screen.is_active_console_user_filhos", return_value=True), \
@@ -254,8 +288,53 @@ class TestWelcomeScreen(unittest.TestCase):
                 welcome_screen.launch_configured_programs()
 
                 self.assertEqual(mock_popen.call_count, 1)
-                called_exe = mock_popen.call_args[0][0][0]
-                self.assertIn("brave.exe", called_exe)
+                self.assertEqual(
+                    mock_popen.call_args[0][0],
+                    [brave_exe, "https://www.youtubekids.com/"],
+                )
+
+    def test_launch_configured_programs_does_not_open_all_allowed_programs(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg_file = Path(td) / "programas.json"
+            brave_exe = str(Path(td) / "brave.exe")
+            zip_exe = str(Path(td) / "7zFM.exe")
+            bluestacks_exe = str(Path(td) / "HD-Player.exe")
+            for exe in (brave_exe, zip_exe, bluestacks_exe):
+                Path(exe).write_text("", encoding="utf-8")
+
+            cfg_file.write_text(json.dumps({
+                "enabled": True,
+                "programs": [
+                    {"name": "Brave", "executable": brave_exe, "enabled": True, "blocked_child_ids": []},
+                    {"name": "7-Zip", "executable": zip_exe, "enabled": True, "blocked_child_ids": []},
+                    {"name": "BlueStacks", "executable": bluestacks_exe, "enabled": True, "blocked_child_ids": []},
+                ],
+                "startup_by_child": {
+                    "1": [
+                        {
+                            "name": "Brave (YouTube Kids)",
+                            "executable": brave_exe,
+                            "arguments": "https://www.youtubekids.com/",
+                            "enabled": True,
+                        }
+                    ]
+                },
+            }), encoding="utf-8")
+
+            with patch("safepckids.welcome_screen.CONFIG_FILE", cfg_file), \
+                 patch("safepckids.welcome_screen.is_active_console_user_filhos", return_value=True), \
+                 patch.dict(os.environ, {"USERNAME": "Filhos"}), \
+                 patch("safepckids.welcome_screen.get_current_child_info", return_value=(1, "Miguel", 3600)), \
+                 patch("safepckids.welcome_screen.is_process_running_in_current_session", return_value=False), \
+                 patch("subprocess.Popen") as mock_popen:
+
+                welcome_screen._programs_launched = False
+                welcome_screen.launch_configured_programs()
+
+                mock_popen.assert_called_once_with(
+                    [brave_exe, "https://www.youtubekids.com/"],
+                    shell=False,
+                )
 
 
 if __name__ == "__main__":
