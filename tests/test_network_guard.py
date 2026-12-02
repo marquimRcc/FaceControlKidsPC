@@ -1,4 +1,5 @@
 """Testes unitarios para o modulo de protecao de rede SafePCKids (AdGuard Family + Firewall)."""
+import os
 import unittest
 from unittest.mock import patch, MagicMock
 
@@ -19,6 +20,7 @@ class TestNetworkGuard(unittest.TestCase):
         self.assertEqual(ADGUARD_IPV4_SECONDARY, "94.140.15.16")
         self.assertIn("https://dns-family.adguard.com/dns-query", ADGUARD_DOH_TEMPLATE)
 
+    @unittest.skipUnless(os.name == "nt", "PowerShell/AdGuard DNS exclusivo do Windows")
     def test_get_protection_status_structure(self):
         status = get_protection_status()
         self.assertIsInstance(status, dict)
@@ -29,6 +31,7 @@ class TestNetworkGuard(unittest.TestCase):
         self.assertIn("doh_template", status)
         self.assertIn("details", status)
 
+    @unittest.skipUnless(os.name == "nt", "PowerShell exclusivo do Windows")
     @patch("safepckids.network_guard.subprocess.run")
     def test_run_powershell_success(self, mock_run):
         mock_res = MagicMock()
@@ -41,6 +44,7 @@ class TestNetworkGuard(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(out, "OK")
 
+    @unittest.skipUnless(os.name == "nt", "PowerShell exclusivo do Windows")
     @patch("safepckids.network_guard.subprocess.run")
     def test_run_powershell_failure(self, mock_run):
         mock_res = MagicMock()
@@ -57,6 +61,7 @@ class TestNetworkGuard(unittest.TestCase):
         val = is_admin()
         self.assertIsInstance(val, bool)
 
+    @unittest.skipUnless(os.name == "nt", "PowerShell exclusivo do Windows")
     @patch("safepckids.network_guard.is_admin", return_value=True)
     @patch("safepckids.network_guard._run_powershell")
     def test_run_powershell_elevated_admin(self, mock_run_ps, mock_admin):

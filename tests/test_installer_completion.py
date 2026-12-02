@@ -1,4 +1,5 @@
 """The wizard may report success only after Windows provisioning is verified."""
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -7,6 +8,7 @@ from unittest.mock import patch
 from safepckids import installer_engine as engine
 
 
+@unittest.skipUnless(os.name == "nt", "Provisionamento exclusivo do Windows")
 class InstallerCompletionTests(unittest.TestCase):
     def setUp(self):
         self.temp = TemporaryDirectory()

@@ -53,6 +53,7 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(p.step(20, True, None, {1: 100}).action, Action.WAIT)
         self.assertEqual(p.step(41, True, None, {1: 100}).action, Action.LOCK_UNCERTAIN)
 
+    @unittest.skipUnless(os.name == "nt", "ctypes.WinDLL exclusivo do Windows")
     def test_resolve_windows_session_id_uses_active_console_from_session_zero(self):
         fake_kernel = MagicMock()
 

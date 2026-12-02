@@ -14,6 +14,7 @@ from __future__ import annotations
 from http.server import ThreadingHTTPServer
 import json
 import os
+import os
 from pathlib import Path
 import tempfile
 import threading
@@ -285,6 +286,7 @@ class TestInstallerEngineHealthAndUninstall(unittest.TestCase):
             self.assertIn("filhos_agent", health)
             self.assertIn("credential_provider", health)
 
+    @unittest.skipUnless(os.name == "nt", "Registro de tarefas exclusivo do Windows")
     def test_verify_runtime_health_access_denied_recognizes_registration(self):
         """Valida que tarefas pertencentes a SYSTEM ou outro usuario (retornando Acesso negado) sao consideradas registradas."""
         with patch("safepckids.installer_engine._run_win_cmd") as mock_cmd:

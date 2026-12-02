@@ -160,6 +160,7 @@ class TestPowerShellLoopAndSubprocesses(unittest.TestCase):
             self.assertNotIn("-m safepckids.launcher", joined)
             self.assertIn("WindowStyle = 7", joined)
 
+    @unittest.skipUnless(os.name == "nt", "CREATE_NO_WINDOW exclusivo do Windows")
     def test_subprocess_popen_uses_create_no_window_on_windows(self):
         import safepckids.app_window as app_window
         import safepckids.filhos_agent as filhos_agent

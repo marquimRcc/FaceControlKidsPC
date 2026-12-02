@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import tempfile
 import time
@@ -120,6 +121,7 @@ class TestAgentWatchdog(unittest.TestCase):
         self.lock_mock.assert_called_once_with(1)
         self.assertEqual(self.recovery_mock.call_count, 2)
 
+    @unittest.skipUnless(os.name == "nt", "ctypes.windll exclusivo do Windows")
     def test_default_lock_session_fallback(self):
         from unittest.mock import patch
         from safepckids.agent_watchdog import default_lock_session

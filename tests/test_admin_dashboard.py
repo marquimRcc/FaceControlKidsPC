@@ -1,3 +1,4 @@
+import gc
 import json
 import os
 import tempfile
@@ -142,6 +143,7 @@ class TestAdminDashboard(unittest.TestCase):
                 self.assertFalse(samples_updated[0]["selected"])
                 self.assertTrue(samples_updated[4]["selected"])
 
+    @unittest.skipIf(os.name != "nt" and not os.environ.get("DISPLAY"), "Requer display gráfico para Tkinter")
     def test_child_programs_dialog_toggle_and_save(self):
         import tkinter as tk
         from safepckids.admin_dashboard import ChildProgramsDialog
@@ -176,8 +178,10 @@ class TestAdminDashboard(unittest.TestCase):
                 dialog.destroy()
         finally:
             root.destroy()
+            gc.collect()
             temp_dir.cleanup()
 
+    @unittest.skipIf(os.name != "nt" and not os.environ.get("DISPLAY"), "Requer display gráfico para Tkinter")
     def test_add_program_dialog_and_auto_detect(self):
         import tkinter as tk
         from safepckids.admin_dashboard import AddProgramDialog, ProgramsConfigDialog
@@ -212,7 +216,9 @@ class TestAdminDashboard(unittest.TestCase):
                     p_dlg.destroy()
         finally:
             root.destroy()
+            gc.collect()
 
+    @unittest.skipIf(os.name != "nt" and not os.environ.get("DISPLAY"), "Requer display gráfico para Tkinter")
     def test_modals_resizable_esc_and_mousewheel_guard(self):
         import tkinter as tk
         from safepckids.admin_dashboard import (
@@ -276,6 +282,7 @@ class TestAdminDashboard(unittest.TestCase):
                 pin_dlg.destroy()
         finally:
             root.destroy()
+            gc.collect()
 
 
 if __name__ == "__main__":
