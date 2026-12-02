@@ -131,6 +131,28 @@
       </div>
     </div>
 
+    <!-- Ajuste Rápido de Tempo (Bônus Hoje) -->
+    <div class="p-3 rounded-2xl glass-card border border-slate-800 space-y-2" id="bonus-time-card">
+      <div class="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-400">
+        <span>Ajustar Tempo de Hoje</span>
+        <span id="bonus-feedback" class="font-mono text-cyan-400"></span>
+      </div>
+      <div class="grid grid-cols-4 gap-1.5">
+        <button onclick="applyTimeBonus(15)" class="bonus-btn py-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-cyan-400 text-xs font-bold text-cyan-300 transition-all active:scale-95">
+          +15m
+        </button>
+        <button onclick="applyTimeBonus(30)" class="bonus-btn py-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-cyan-400 text-xs font-bold text-cyan-300 transition-all active:scale-95">
+          +30m
+        </button>
+        <button onclick="applyTimeBonus(60)" class="bonus-btn py-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-emerald-400 text-xs font-bold text-emerald-300 transition-all active:scale-95">
+          +1h
+        </button>
+        <button onclick="applyTimeBonus(-15)" class="bonus-btn py-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-amber-400 text-xs font-bold text-amber-300 transition-all active:scale-95">
+          -15m
+        </button>
+      </div>
+    </div>
+
     <!-- Radial Dial Principal (Knob SVG) -->
     <div class="p-5 rounded-3xl glass-card border border-slate-800 flex flex-col items-center justify-center relative overflow-hidden space-y-4">
       <div id="gauge-glow-bg" class="absolute inset-0 bg-cyan-500/5 pointer-events-none transition-all duration-700"></div>
@@ -493,15 +515,58 @@
       });
     }
 
+    function formatDurationDial(minutes) {
+      if (minutes < 60) return `${minutes} MIN`;
+      const h = Math.floor(minutes / 60);
+      const m = minutes % 60;
+      if (m === 0) return h === 1 ? '1 HORA' : `${h} HORAS`;
+      return `${h}h ${m}m`;
+    }
+
     function updateDialFromSelection() {
       if (selectedDurationMinutes > 0) {
-        dialMainTime.innerText = selectedDurationMinutes >= 60 ? `${selectedDurationMinutes/60} HORA` : `${selectedDurationMinutes} MIN`;
+        dialMainTime.innerText = formatDurationDial(selectedDurationMinutes);
         const ratio = Math.min(1, selectedDurationMinutes / 120);
         const offset = 264 * (1 - ratio);
         radialCircle.style.strokeDashoffset = offset;
       } else {
         dialMainTime.innerText = "DEFINITIVO";
         radialCircle.style.strokeDashoffset = 0;
+      }
+    }
+
+    async function applyTimeBonus(minutes) {
+      if (!selectedChildId) {
+        alert("Selecione um perfil de criança primeiro.");
+        return;
+      }
+      const feedback = document.getElementById('bonus-feedback');
+      const btns = document.querySelectorAll('.bonus-btn');
+      btns.forEach(b => b.disabled = true);
+      if (feedback) feedback.innerText = "Aplicando...";
+
+      try {
+        const res = await fetch('/api/child/bonus', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ child_id: selectedChildId, minutes })
+        });
+        const data = await res.json();
+        if (data.ok) {
+          if (feedback) {
+            feedback.innerText = minutes > 0 ? `+${minutes}m aplicado!` : `${minutes}m aplicado!`;
+            setTimeout(() => { if (feedback) feedback.innerText = ""; }, 2500);
+          }
+          await fetchStatus();
+        } else {
+          if (feedback) feedback.innerText = "";
+          alert(data.error || "Erro ao ajustar tempo.");
+        }
+      } catch (e) {
+        if (feedback) feedback.innerText = "";
+        alert("Erro de rede ao ajustar tempo.");
+      } finally {
+        btns.forEach(b => b.disabled = false);
       }
     }
 
