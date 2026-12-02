@@ -215,6 +215,40 @@ class TestRemotePauseApi(unittest.TestCase):
             is_paused, _, _ = self.store.get_remote_pause_state()
             self.assertFalse(is_paused)
 
+    @patch("safepckids.app_server.DEFAULT_DB_FILE")
+    def test_remote_endpoints_enforce_parent_pin_v1_setting(self, mock_db_file):
+        from safepckids.admin_auth import AUTH_SETTING, hash_pin
+        from safepckids.app_server import SafePCKidsApiHandler
+
+        mock_db_file.exists.return_value = True
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "v1_pin.sqlite3"
+            s = Storage(db_path)
+            s.set_setting(AUTH_SETTING, hash_pin("5678"))
+            s.close()
+
+            handler = SafePCKidsApiHandler.__new__(SafePCKidsApiHandler)
+            handler.headers = {}
+            sent_data = {}
+
+            def mock_send_json(data, status=200):
+                nonlocal sent_data
+                sent_data = {"data": data, "status": status}
+
+            handler.send_json = mock_send_json
+
+            with patch("safepckids.app_server.Storage", side_effect=lambda *args, **kwargs: Storage(db_path)):
+                handler.handle_remote_status()
+                self.assertEqual(sent_data["status"], 200)
+                self.assertTrue(sent_data["data"]["has_pin"])
+
+                handler.handle_remote_pause({"pin": "0000", "duration_minutes": 15})
+                self.assertEqual(sent_data["status"], 401)
+
+                handler.handle_remote_pause({"pin": "5678", "duration_minutes": 15})
+                self.assertEqual(sent_data["status"], 200)
+                self.assertTrue(sent_data["data"]["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

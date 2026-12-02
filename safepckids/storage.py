@@ -1425,28 +1425,26 @@ class Storage:
 
 
     def get_parent_pin(self) -> Optional[str]:
+        """Retorna o hash do PIN parental cadastrado (parent_pin_v1 ou legado) ou None."""
+        from .admin_auth import AUTH_SETTING
 
-        """Retorna o hash do PIN parental cadastrado ou None se nao houver PIN."""
-
-        return self.get_setting("parent_pin_hash")
-
-
+        return self.get_setting(AUTH_SETTING) or self.get_setting("parent_pin_hash")
 
     def set_parent_pin(self, pin: Optional[str]):
-
         """Define ou remove o PIN do painel dos pais."""
+        from .admin_auth import AUTH_SETTING, hash_pin
 
         if pin is None or not pin.strip():
-
             with self.db:
-
-                self.db.execute("DELETE FROM settings WHERE key='parent_pin_hash'")
-
+                self.db.execute(
+                    "DELETE FROM settings WHERE key IN (?, ?)",
+                    (AUTH_SETTING, "parent_pin_hash"),
+                )
         else:
-
-            from .admin_auth import hash_pin
-
-            self.set_setting("parent_pin_hash", hash_pin(pin.strip()))
+            hashed = hash_pin(pin.strip())
+            self.set_setting(AUTH_SETTING, hashed)
+            with self.db:
+                self.db.execute("DELETE FROM settings WHERE key='parent_pin_hash'")
 
 
 
