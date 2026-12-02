@@ -1439,7 +1439,7 @@ class SafePCKidsApiHandler(BaseHTTPRequestHandler):
             if target.name == "app.html" and self._is_loopback():
                 html_text = content.decode("utf-8")
                 token_script = f'<script>window.__SAFEPCKIDS_TOKEN__ = {json.dumps(API_SESSION_TOKEN)};</script>'
-                if "</head>" in html_text and "__SAFEPCKIDS_TOKEN__" not in html_text:
+                if "</head>" in html_text and token_script not in html_text:
                     html_text = html_text.replace("</head>", f"  {token_script}\n</head>", 1)
                     content = html_text.encode("utf-8")
             self.send_response(200)
