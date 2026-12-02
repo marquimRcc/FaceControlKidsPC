@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
+import safepckids.app_server  # noqa: F401
 from safepckids.storage import Storage
 
 
