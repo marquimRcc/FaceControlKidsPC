@@ -540,16 +540,22 @@
         alert("Selecione um perfil de criança primeiro.");
         return;
       }
+      const pin = pinInput.value.trim();
+      if (!pin) {
+        alert("Digite o PIN dos Pais para autorizar.");
+        pinInput.focus();
+        return;
+      }
       const feedback = document.getElementById('bonus-feedback');
       const btns = document.querySelectorAll('.bonus-btn');
       btns.forEach(b => b.disabled = true);
       if (feedback) feedback.innerText = "Aplicando...";
 
       try {
-        const res = await fetch('/api/child/bonus', {
+        const res = await fetch('/api/remote/bonus', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ child_id: selectedChildId, minutes })
+          body: JSON.stringify({ child_id: selectedChildId, minutes, pin })
         });
         const data = await res.json();
         if (data.ok) {

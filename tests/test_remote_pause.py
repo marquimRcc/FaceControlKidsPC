@@ -250,6 +250,81 @@ class TestRemotePauseApi(unittest.TestCase):
                 self.assertEqual(sent_data["status"], 200)
                 self.assertTrue(sent_data["data"]["ok"])
 
+    @patch("safepckids.app_server.DEFAULT_DB_FILE")
+    def test_remote_bonus_valid_pin_adds_and_reduces_time(self, mock_db_file):
+        from safepckids.app_server import SafePCKidsApiHandler, _is_remote_allowed_path
+
+        self.assertTrue(_is_remote_allowed_path("/api/remote/bonus"))
+        mock_db_file.exists.return_value = True
+        cid = self.store.add_person("Miguel", 60)
+        initial_remaining = self.store.remaining(cid)
+
+        handler = SafePCKidsApiHandler.__new__(SafePCKidsApiHandler)
+        handler.headers = {}
+        handler.client_address = ("192.168.1.50", 54321)
+        sent_data = {}
+
+        def mock_send_json(data, status=200):
+            nonlocal sent_data
+            sent_data = {"data": data, "status": status}
+
+        handler.send_json = mock_send_json
+        SafePCKidsApiHandler._pin_failures.pop("192.168.1.50", None)
+        SafePCKidsApiHandler._pin_lockouts.pop("192.168.1.50", None)
+
+        try:
+            with patch("safepckids.app_server.Storage", side_effect=lambda *args, **kwargs: Storage(self.db_path)):
+                handler.handle_remote_bonus({"pin": "1234", "child_id": cid, "minutes": 15})
+                self.assertEqual(sent_data["status"], 200)
+                self.assertTrue(sent_data["data"]["ok"])
+                self.assertEqual(self.store.remaining(cid), initial_remaining + 15 * 60)
+
+                handler.handle_remote_bonus({"pin": "1234", "child_id": cid, "minutes": -10})
+                self.assertEqual(sent_data["status"], 200)
+                self.assertTrue(sent_data["data"]["ok"])
+                self.assertEqual(self.store.remaining(cid), initial_remaining + 5 * 60)
+        finally:
+            SafePCKidsApiHandler._pin_failures.pop("192.168.1.50", None)
+            SafePCKidsApiHandler._pin_lockouts.pop("192.168.1.50", None)
+
+    @patch("safepckids.app_server.DEFAULT_DB_FILE")
+    def test_remote_bonus_wrong_pin_and_rate_limit(self, mock_db_file):
+        from safepckids.app_server import PIN_MAX_FAILURES, SafePCKidsApiHandler
+
+        mock_db_file.exists.return_value = True
+        cid = self.store.add_person("Elena", 60)
+        initial_remaining = self.store.remaining(cid)
+
+        handler = SafePCKidsApiHandler.__new__(SafePCKidsApiHandler)
+        handler.headers = {}
+        client_ip = "192.168.1.99"
+        handler.client_address = (client_ip, 54322)
+        sent_data = {}
+
+        def mock_send_json(data, status=200):
+            nonlocal sent_data
+            sent_data = {"data": data, "status": status}
+
+        handler.send_json = mock_send_json
+        SafePCKidsApiHandler._pin_failures.pop(client_ip, None)
+        SafePCKidsApiHandler._pin_lockouts.pop(client_ip, None)
+
+        try:
+            with patch("safepckids.app_server.Storage", side_effect=lambda *args, **kwargs: Storage(self.db_path)):
+                for _ in range(PIN_MAX_FAILURES):
+                    handler.handle_remote_bonus({"pin": "9999", "child_id": cid, "minutes": 15})
+                    self.assertEqual(sent_data["status"], 401)
+                    self.assertFalse(sent_data["data"]["ok"])
+
+                # Mesmo com PIN correto, deve ser bloqueado por rate-limit (429)
+                handler.handle_remote_bonus({"pin": "1234", "child_id": cid, "minutes": 15})
+                self.assertEqual(sent_data["status"], 429)
+                self.assertFalse(sent_data["data"]["ok"])
+                self.assertEqual(self.store.remaining(cid), initial_remaining)
+        finally:
+            SafePCKidsApiHandler._pin_failures.pop(client_ip, None)
+            SafePCKidsApiHandler._pin_lockouts.pop(client_ip, None)
+
 
 if __name__ == "__main__":
     unittest.main()

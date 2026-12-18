@@ -103,6 +103,7 @@ def _is_remote_allowed_path(path: str) -> bool:
         "/api/remote/status",
         "/api/remote/pause",
         "/api/remote/resume",
+        "/api/remote/bonus",
         "/favicon.ico",
     ):
         return True
@@ -443,6 +444,8 @@ class SafePCKidsApiHandler(BaseHTTPRequestHandler):
                 self.handle_remote_pause(body)
             elif path == "/api/remote/resume":
                 self.handle_remote_resume(body)
+            elif path == "/api/remote/bonus":
+                self.handle_remote_bonus(body)
             elif path == "/api/shutdown":
                 if not SafePCKidsApiHandler.is_installing:
                     SafePCKidsApiHandler.shutdown_requested = True
@@ -1588,6 +1591,27 @@ class SafePCKidsApiHandler(BaseHTTPRequestHandler):
             self.send_json({"ok": True, "message": "Pausa cancelada. Computador liberado."})
         finally:
             store.close()
+
+    def handle_remote_bonus(self, data: Dict[str, Any]) -> None:
+        if not self._check_pin_rate_limit():
+            return
+        if not DEFAULT_DB_FILE.exists():
+            self.send_json({"ok": False, "error": "Sistema ainda nao configurado"}, 400)
+            return
+
+        store = Storage(DEFAULT_DB_FILE)
+        try:
+            has_pin = bool(store.get_parent_pin())
+            pin = str(data.get("pin", "")).strip()
+            if has_pin and not store.verify_parent_pin(pin):
+                self._record_pin_attempt(False)
+                self.send_json({"ok": False, "error": "PIN incorreto"}, 401)
+                return
+            self._record_pin_attempt(True)
+        finally:
+            store.close()
+
+        self.handle_child_bonus(data)
 
 
 def get_local_ip() -> str:
