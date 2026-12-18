@@ -191,7 +191,7 @@ class TestPowerShellLoopAndSubprocesses(unittest.TestCase):
             mock_edge_popen.assert_called_once()
             self.assertEqual(mock_edge_popen.call_args.kwargs.get("creationflags"), expected_flag)
             edge_cmd = mock_edge_popen.call_args.args[0]
-            self.assertIn("--guest", edge_cmd)
+            self.assertNotIn("--guest", edge_cmd)
             self.assertTrue(any(arg.startswith("--app=http://127.0.0.1:55555/?mode=dashboard&desktop_bridge=") for arg in edge_cmd))
 
     def test_desktop_bridge_opens_only_local_remote_in_default_browser(self):

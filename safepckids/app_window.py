@@ -119,6 +119,84 @@ def start_desktop_bridge(active_port: int) -> tuple[ThreadingHTTPServer, int]:
     return bridge, bridge_port
 
 
+def _resolve_app_icon_path() -> Path | None:
+    """Localiza o arquivo .ico da aplicacao no workspace ou no bundle empacotado."""
+    candidates: list[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / "assets" / "safepckids.ico")
+    candidates.append(Path(__file__).resolve().parent.parent / "assets" / "safepckids.ico")
+    for path in candidates:
+        if path.is_file():
+            return path
+    return None
+
+
+def _apply_window_icon(pid: int, timeout_seconds: float = 8.0) -> None:
+    """Aplica o icone do SafePCKids na janela do Edge para barra de titulo e barra de tarefas."""
+    if sys.platform != "win32":
+        return
+    icon_path = _resolve_app_icon_path()
+    if icon_path is None:
+        return
+
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        IMAGE_ICON = 1
+        LR_LOADFROMFILE = 0x0010
+        WM_SETICON = 0x0080
+        ICON_SMALL = 0
+        ICON_BIG = 1
+
+        hicon_big = user32.LoadImageW(None, str(icon_path), IMAGE_ICON, 0, 0, LR_LOADFROMFILE)
+        hicon_small = user32.LoadImageW(None, str(icon_path), IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
+        if not hicon_big and not hicon_small:
+            return
+
+        EnumWindowsProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        deadline = time.time() + timeout_seconds
+
+        while time.time() < deadline:
+            matched_hwnds: list[int] = []
+
+            def _enum_cb(hwnd: int, _lparam: int) -> bool:
+                if not user32.IsWindowVisible(hwnd):
+                    return True
+                win_pid = wintypes.DWORD()
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(win_pid))
+                length = user32.GetWindowTextLengthW(hwnd)
+                title = ""
+                if length > 0:
+                    buf = ctypes.create_unicode_buffer(length + 1)
+                    user32.GetWindowTextW(hwnd, buf, length + 1)
+                    title = buf.value
+                cls_buf = ctypes.create_unicode_buffer(64)
+                user32.GetClassNameW(hwnd, cls_buf, 64)
+                class_name = cls_buf.value
+                if win_pid.value == pid or ("SafePCKids" in title and class_name.startswith("Chrome_WidgetWin")):
+                    matched_hwnds.append(hwnd)
+                return True
+
+            user32.EnumWindows(EnumWindowsProc(_enum_cb), 0)
+            if matched_hwnds:
+                for hwnd in matched_hwnds:
+                    if hicon_small:
+                        user32.SendMessageW(hwnd, WM_SETICON, ICON_SMALL, hicon_small)
+                    if hicon_big:
+                        user32.SendMessageW(hwnd, WM_SETICON, ICON_BIG, hicon_big)
+                return
+            time.sleep(0.25)
+        if hicon_small:
+            user32.DestroyIcon(hicon_small)
+        if hicon_big:
+            user32.DestroyIcon(hicon_big)
+    except Exception:
+        return
+
+
 def open_app_window(mode: str = "auto", port: int | None = None) -> int:
     """Inicia o servidor e exibe a janela da aplicacao mantendo o servidor ativo."""
     server = None
@@ -159,7 +237,6 @@ def open_app_window(mode: str = "auto", port: int | None = None) -> int:
             f"--app={url}",
             "--window-size=1220,840",
             f"--user-data-dir={profile_dir}",
-            "--guest",
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-sync",
@@ -169,6 +246,8 @@ def open_app_window(mode: str = "auto", port: int | None = None) -> int:
         try:
             creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
             proc = subprocess.Popen(cmd, creationflags=creation_flags)
+            if proc and getattr(proc, "pid", None):
+                threading.Thread(target=_apply_window_icon, args=(proc.pid,), daemon=True).start()
         except Exception:
             pass
     else:
