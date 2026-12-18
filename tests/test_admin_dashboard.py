@@ -12,6 +12,10 @@ from safepckids.storage import Storage
 
 
 class TestAdminDashboard(unittest.TestCase):
+    def tearDown(self):
+        # Coleta ciclos Tk/Variable na main thread apos o frame do teste sair de escopo
+        gc.collect()
+
     def test_is_admin_account(self):
         # On MarcosMiniPC, account check must return True
         self.assertTrue(is_admin_account())
@@ -178,7 +182,6 @@ class TestAdminDashboard(unittest.TestCase):
                 dialog.destroy()
         finally:
             root.destroy()
-            gc.collect()
             temp_dir.cleanup()
 
     @unittest.skipIf(os.name != "nt" and not os.environ.get("DISPLAY"), "Requer display gráfico para Tkinter")
@@ -216,7 +219,6 @@ class TestAdminDashboard(unittest.TestCase):
                     p_dlg.destroy()
         finally:
             root.destroy()
-            gc.collect()
 
     @unittest.skipIf(os.name != "nt" and not os.environ.get("DISPLAY"), "Requer display gráfico para Tkinter")
     def test_modals_resizable_esc_and_mousewheel_guard(self):
@@ -282,7 +284,6 @@ class TestAdminDashboard(unittest.TestCase):
                 pin_dlg.destroy()
         finally:
             root.destroy()
-            gc.collect()
 
 
 if __name__ == "__main__":
