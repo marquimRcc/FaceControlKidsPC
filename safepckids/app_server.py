@@ -1588,6 +1588,7 @@ class SafePCKidsApiHandler(BaseHTTPRequestHandler):
             self._record_pin_attempt(True)
 
             store.clear_remote_pause()
+            store.clear_password_lockout()
             self.send_json({"ok": True, "message": "Pausa cancelada. Computador liberado."})
         finally:
             store.close()
