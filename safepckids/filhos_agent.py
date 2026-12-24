@@ -46,6 +46,11 @@ from .session_transition_policy import decide_child_transition, TransitionDecisi
 from .quota_vm_shadow_integration import VmBoundShadow, shadow_enabled_for_vm
 from .agent_watchdog import write_agent_heartbeat
 from .program_policy import enforce_child_process_restrictions
+from .password_session_policy import (
+    PasswordSessionDecision,
+    decide_unidentified_session,
+    DEFAULT_MAX_SECONDS,
+)
 
 AUTH_PIPE_NAME = os.environ.get("SAFEPCKIDS_AUTH_PIPE", r"\\.\pipe\SafePCKidsAuthPipe")
 
@@ -114,6 +119,19 @@ def get_face_check_interval() -> float:
         except Exception:
             pass
     return max(15.0, interval)
+
+
+def get_password_session_max_seconds() -> float:
+    """Limite (s) de uma sessao por senha sem reconhecimento facial (padrao 30 min)."""
+    seconds = DEFAULT_MAX_SECONDS
+    if CONFIG_SETTINGS_FILE.exists():
+        try:
+            data = json.loads(CONFIG_SETTINGS_FILE.read_text(encoding="utf-8"))
+            if "password_login_max_minutes" in data:
+                seconds = float(data["password_login_max_minutes"]) * 60.0
+        except Exception:
+            pass
+    return max(60.0, seconds)
 
 
 def get_user_idle_seconds() -> float:
@@ -628,6 +646,8 @@ def run_agent():
     current_session_epoch = secrets.token_hex(16)
     pending_switch_candidate_id: Optional[int] = None
     pending_switch_count: int = 0
+    unidentified_since_mono = time.monotonic()
+    last_face_status: Optional[str] = None
 
     logger.info("Monitoramento ativo iniciado. Criança ativa inicial: %s (ID %s)", tracker.current_child_name, tracker.current_child_id)
     write_agent_heartbeat()
@@ -683,6 +703,8 @@ def run_agent():
                 session_active_since_mono = time.monotonic()
                 last_active_time = time.monotonic()
                 identifier.last_query_mono = 0.0
+                unidentified_since_mono = time.monotonic()
+                last_face_status = None
                 current_session_epoch = secrets.token_hex(16)
             previous_session_state = state
 
@@ -699,6 +721,7 @@ def run_agent():
                 pipe_resp = identifier.check_result()
                 if pipe_resp:
                     status = pipe_resp.get("status")
+                    last_face_status = status
                     data_block = pipe_resp.get("data", {})
                     observed = validated_face_observation(pipe_resp)
                     if observed is not None:
@@ -772,6 +795,40 @@ def run_agent():
                             status,
                             tracker.current_child_name,
                         )
+
+                # Sessao por senha/PIN sem rosto reconhecido: limite de 30 min e bloqueio
+                # persistente ate reconhecimento facial ou liberacao pelos pais.
+                if tracker.current_child_id is not None:
+                    if store.is_password_lockout_active():
+                        store.clear_password_lockout()
+                        logger.info("Bloqueio por senha liberado: crianca reconhecida pela webcam.")
+                else:
+                    decision = decide_unidentified_session(
+                        time.monotonic() - unidentified_since_mono,
+                        last_face_status,
+                        store.is_password_lockout_active(),
+                        max_seconds=get_password_session_max_seconds(),
+                    )
+                    if decision is not PasswordSessionDecision.WAIT:
+                        logger.warning("Sessao sem reconhecimento facial (%s). Bloqueando ate reconhecer ou liberar.", decision.value)
+                        store.set_password_lockout()
+                        show_toast(
+                            "🔒 FaceControl Kids",
+                            "Sem reconhecimento facial. O computador foi bloqueado.",
+                            icon="🔒", color="#F38BA8", duration_ms=4000,
+                        )
+                        time.sleep(1.2)
+                        try:
+                            lock_current_session()
+                        except Exception as e:
+                            logger.error("Erro ao bloquear sessao sem reconhecimento: %s", e)
+                        _reset_session_identity()
+                        time.sleep(5.0)
+                        last_active_time = time.monotonic()
+                        session_active_since_mono = time.monotonic()
+                        unidentified_since_mono = time.monotonic()
+                        last_face_status = None
+                        continue
 
                 # Agenda a proxima checagem facial (tenta rapido enquanto nao ha perfil identificado)
                 unidentified_retry = min(identifier.interval, 5.0) if tracker.current_child_id is None else None

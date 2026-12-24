@@ -1487,6 +1487,18 @@ class Storage:
         with self.db:
             self.db.execute("DELETE FROM settings WHERE key='remote_pause'")
 
+    def set_password_lockout(self) -> None:
+        """Marca bloqueio por entrada por senha sem reconhecimento facial."""
+        self.set_setting("password_lockout", json.dumps({"created_at": time.time()}))
+
+    def clear_password_lockout(self) -> None:
+        """Libera o bloqueio (reconhecimento facial ou liberacao pelos pais)."""
+        with self.db:
+            self.db.execute("DELETE FROM settings WHERE key='password_lockout'")
+
+    def is_password_lockout_active(self) -> bool:
+        return bool(self.get_setting("password_lockout"))
+
     def get_remote_pause_state(self) -> tuple[bool, str, int]:
         """Retorna (is_paused, reason, remaining_seconds).
 
