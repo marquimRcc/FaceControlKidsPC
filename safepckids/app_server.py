@@ -1171,17 +1171,23 @@ class SafePCKidsApiHandler(BaseHTTPRequestHandler):
             store.close()
 
     def handle_child_limit(self, data: Dict[str, Any]) -> None:
-        cid = int(data.get("child_id", 0))
-        hours = float(data.get("hours", 2.0))
-        minutes = int(hours * 60)
-        if cid <= 0 or minutes <= 0:
+        try:
+            cid = int(data.get("child_id", 0))
+            hours = float(data.get("hours", 2.0))
+            minutes = int(round(hours * 60))
+        except (TypeError, ValueError, OverflowError):
             self.send_json({"ok": False, "error": "Parametros invalidos"}, 400)
+            return
+        if cid <= 0 or not 1 <= minutes <= 1440:
+            self.send_json({"ok": False, "error": "Limite permitido: 1 minuto a 24 horas."}, 400)
             return
 
         store = Storage(DEFAULT_DB_FILE)
         try:
             store.set_daily_limit(cid, minutes)
-            self.send_json({"ok": True, "message": f"Limite atualizado para {hours}h."})
+            self.send_json({"ok": True, "message": f"Limite atualizado para {minutes // 60}h{minutes % 60:02d}.", "minutes": minutes})
+        except KeyError:
+            self.send_json({"ok": False, "error": "Perfil nao encontrado"}, 404)
         finally:
             store.close()
 
