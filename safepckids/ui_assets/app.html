@@ -1254,6 +1254,17 @@
       }
     }
 
+    let inlineEditingChildId = null;
+
+    function escapeHtmlAttr(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
     function formatLimitLabel(seconds) {
       const total = Math.round((seconds || 0) / 60);
       const h = Math.floor(total / 60), m = total % 60;
@@ -1261,39 +1272,111 @@
       return h ? `${h}h` : `${m}min`;
     }
 
-    // Aceita "2", "2,5", "1:30", "1h30", "90m" -> minutos (1..1440) ou null
-    function parseLimitMinutes(text) {
-      const t = String(text || "").trim().toLowerCase().replace(",", ".");
-      let minutes = null, mt;
-      if ((mt = t.match(/^(\d+)\s*(?::|h)\s*(\d{0,2})\s*(?:m|min)?$/))) minutes = parseInt(mt[1], 10) * 60 + (mt[2] ? parseInt(mt[2], 10) : 0);
-      else if ((mt = t.match(/^(\d+)\s*(?:m|min)$/))) minutes = parseInt(mt[1], 10);
-      else if ((mt = t.match(/^(\d+(?:\.\d+)?)\s*h?$/))) minutes = Math.round(parseFloat(mt[1]) * 60);
-      return (minutes >= 1 && minutes <= 1440) ? minutes : null;
+    function startInlineChildEdit(childId, currentName, currentMinutes) {
+      inlineEditingChildId = childId;
+      window._inlineEditDraft = {
+        id: childId,
+        origName: (currentName && currentName !== "None") ? currentName : "Filho",
+        origMinutes: Math.max(1, parseInt(currentMinutes, 10) || 60),
+      };
+      if (window._lastChildrenList) {
+        renderChildrenCards(window._lastChildrenList, true);
+      }
+      setTimeout(() => {
+        const inp = document.getElementById(`inlineName-${childId}`);
+        if (inp) { inp.focus(); inp.select(); }
+      }, 20);
     }
 
-    async function editChildLimit(childId, currentMinutes) {
-      const cur = `${Math.floor(currentMinutes / 60)}:${String(currentMinutes % 60).padStart(2, "0")}`;
-      const input = prompt(`Limite diário TOTAL do Perfil #${childId} (definitivo, vale todos os dias).\nEx.: 2 | 2,5 | 1:30 | 90m (máx. 24h)`, cur);
-      if (input === null) return;
-      const minutes = parseLimitMinutes(input);
-      if (minutes === null) {
-        showToast("Valor inválido. Use de 1 minuto a 24 horas (ex.: 2,5 ou 1:30).");
+    function cancelInlineChildEdit() {
+      inlineEditingChildId = null;
+      window._inlineEditDraft = null;
+      if (window._lastChildrenList) {
+        renderChildrenCards(window._lastChildrenList, true);
+      }
+    }
+
+    function setInlineQuickLimit(childId, totalMinutes) {
+      const hInp = document.getElementById(`inlineHours-${childId}`);
+      const mInp = document.getElementById(`inlineMinutes-${childId}`);
+      if (hInp) hInp.value = Math.floor(totalMinutes / 60);
+      if (mInp) mInp.value = totalMinutes % 60;
+    }
+
+    function handleInlineEditKey(e, childId) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        saveInlineChildEdit(childId);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        cancelInlineChildEdit();
+      }
+    }
+
+    async function saveInlineChildEdit(childId) {
+      const nameInp = document.getElementById(`inlineName-${childId}`);
+      const hInp = document.getElementById(`inlineHours-${childId}`);
+      const mInp = document.getElementById(`inlineMinutes-${childId}`);
+      const newName = nameInp ? nameInp.value.trim() : "";
+      if (!newName || newName.length > 80) {
+        showToast("Informe um nome válido (1 a 80 caracteres).");
+        if (nameInp) nameInp.focus();
         return;
       }
-      const res = await SafePCKidsAPI.setLimit(childId, minutes / 60);
-      if (res && res.ok) {
-        showToast(`Limite diário definido para ${formatLimitLabel(minutes * 60)}.`);
-        syncDashboardData();
-      } else {
-        showToast((res && res.error) ? res.error : "Erro ao definir limite.");
+
+      const hoursVal = parseInt(hInp ? hInp.value : "0", 10);
+      const minsVal = parseInt(mInp ? mInp.value : "0", 10);
+      if (Number.isNaN(hoursVal) || Number.isNaN(minsVal) || hoursVal < 0 || minsVal < 0 || minsVal > 59) {
+        showToast("Informe horas (0-24) e minutos (0-59) válidos.");
+        return;
       }
+      const totalMinutes = hoursVal * 60 + minsVal;
+      if (totalMinutes < 1 || totalMinutes > 1440) {
+        showToast("O limite diário deve ficar entre 1 minuto e 24 horas.");
+        return;
+      }
+
+      const draft = window._inlineEditDraft || {};
+      const nameChanged = newName !== draft.origName;
+      const limitChanged = totalMinutes !== draft.origMinutes;
+
+      if (!nameChanged && !limitChanged) {
+        cancelInlineChildEdit();
+        return;
+      }
+
+      if (nameChanged) {
+        const resName = await SafePCKidsAPI.renameChild(childId, newName);
+        if (!resName || !resName.ok) {
+          showToast((resName && resName.error) ? resName.error : "Erro ao renomear perfil.");
+          return;
+        }
+      }
+      if (limitChanged) {
+        const resLimit = await SafePCKidsAPI.setLimit(childId, totalMinutes / 60);
+        if (!resLimit || !resLimit.ok) {
+          showToast((resLimit && resLimit.error) ? resLimit.error : "Erro ao definir limite.");
+          return;
+        }
+      }
+
+      inlineEditingChildId = null;
+      window._inlineEditDraft = null;
+      showToast(`Perfil '${newName}' atualizado (${formatLimitLabel(totalMinutes * 60)}/dia).`);
+      syncDashboardData();
     }
 
-    // Renderizacao dos Cards com Galeria de 12 fotos, edicao de nome e cache-busting
-    function renderChildrenCards(children) {
+    // Renderizacao dos Cards com Galeria de 12 fotos, edicao inline e cache-busting
+    function renderChildrenCards(children, forceRender = false) {
+      window._lastChildrenList = children;
       const grid = document.getElementById("childrenCardsGrid");
       const emptyState = document.getElementById("noChildrenState");
       if (!grid) return;
+
+      // Nao sobrescreve o DOM durante edicao inline para preservar o que o usuario esta digitando
+      if (!forceRender && inlineEditingChildId !== null) {
+        return;
+      }
 
       if (!children || children.length === 0) {
         if (emptyState) emptyState.classList.remove("hidden");
@@ -1309,28 +1392,68 @@
         const circ = 2 * Math.PI * radius;
         const offset = circ - (c.percent_remaining / 100) * circ;
         const displayName = (c.name && c.name !== "None") ? c.name : "Filho";
+        const safeNameAttr = escapeHtmlAttr(displayName);
+        const safeNameJs = displayName.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        const limitMinutes = Math.max(1, Math.round((c.limit_seconds || 3600) / 60));
+        const limitH = Math.floor(limitMinutes / 60);
+        const limitM = limitMinutes % 60;
+        const isEditing = (inlineEditingChildId === c.id);
+
         if (!window.avatarTimestamps[c.id]) {
           window.avatarTimestamps[c.id] = Date.now();
         }
         const ts = window.avatarTimestamps[c.id];
         const avatarUrl = `/api/child/${c.id}/avatar?t=${ts}`;
 
-        html += `
-          <div class="glass-panel rounded-3xl p-5 border border-slate-800 space-y-4 shadow-xl">
+        const topSectionHtml = isEditing ? `
+            <div class="space-y-3 bg-slate-900/75 p-3.5 rounded-2xl border border-cyan-500/40">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-cyan-300">Editando Perfil #${c.id}</span>
+                <button type="button" onclick="cancelInlineChildEdit()" class="text-[11px] text-slate-400 hover:text-white">Cancelar</button>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[11px] text-slate-400 mb-1">Nome da Criança</label>
+                  <input id="inlineName-${c.id}" type="text" maxlength="80" value="${safeNameAttr}" onkeydown="handleInlineEditKey(event, ${c.id})" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-cyan-400" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-400 mb-1">Limite Diário Definitivo (H : M)</label>
+                  <div class="flex items-center gap-1.5">
+                    <input id="inlineHours-${c.id}" type="number" min="0" max="24" value="${limitH}" onkeydown="handleInlineEditKey(event, ${c.id})" class="w-full px-2 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white text-center focus:outline-none focus:border-cyan-400" />
+                    <span class="text-slate-400 font-bold">:</span>
+                    <input id="inlineMinutes-${c.id}" type="number" min="0" max="59" step="5" value="${limitM}" onkeydown="handleInlineEditKey(event, ${c.id})" class="w-full px-2 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white text-center focus:outline-none focus:border-cyan-400" />
+                  </div>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div class="flex items-center gap-1">
+                  <button type="button" onclick="setInlineQuickLimit(${c.id}, 60)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 border border-slate-700">1h</button>
+                  <button type="button" onclick="setInlineQuickLimit(${c.id}, 90)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 border border-slate-700">1h30</button>
+                  <button type="button" onclick="setInlineQuickLimit(${c.id}, 120)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 border border-slate-700">2h</button>
+                  <button type="button" onclick="setInlineQuickLimit(${c.id}, 180)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 border border-slate-700">3h</button>
+                </div>
+                <div class="flex items-center gap-2 ml-auto">
+                  <button type="button" onclick="cancelInlineChildEdit()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300">Cancelar</button>
+                  <button type="button" onclick="saveInlineChildEdit(${c.id})" class="px-3.5 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold">Salvar</button>
+                </div>
+              </div>
+            </div>
+        ` : `
             <div class="flex items-center justify-between">
               <div class="flex items-center space-x-3.5">
-                <div class="relative cursor-pointer group" onclick="openPhotoGalleryModal(${c.id}, '${displayName.replace(/'/g, "\\'")}')" title="Clique para escolher foto de perfil ativa">
+                <div class="relative cursor-pointer group" onclick="openPhotoGalleryModal(${c.id}, '${safeNameJs}')" title="Clique para escolher foto de perfil ativa">
                   <img src="${avatarUrl}" data-child-avatar="${c.id}" onerror="this.onerror=null;this.src='/favicon.ico'" class="w-14 h-14 rounded-full object-cover border-2 border-cyan-400/60 shadow-lg group-hover:scale-105 transition-all">
                   <span class="absolute bottom-0 right-0 bg-slate-900 text-[10px] p-0.5 rounded-full border border-cyan-500/40">🖼️</span>
                 </div>
                 <div>
                   <h3 class="text-base font-bold text-white flex items-center space-x-1.5">
-                    <span>${displayName}</span>
-                    <button type="button" onclick="editChildName(${c.id}, '${displayName.replace(/'/g, "\\'")}')" class="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-cyan-300 transition-all text-xs" title="Editar Nome">✏️</button>
+                    <span>${escapeHtmlAttr(displayName)}</span>
                     <span class="text-[10px] text-cyan-400 font-mono font-normal">#${c.id}</span>
                   </h3>
-                  <span class="text-[10px] text-slate-400">Limite: ${formatLimitLabel(c.limit_seconds)}/dia</span>
-                  <button type="button" onclick="editChildLimit(${c.id}, ${Math.round(c.limit_seconds / 60)})" class="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-cyan-300 text-[10px]" title="Definir limite diário total (definitivo)">✏️</button>
+                  <div class="flex items-center gap-2 mt-0.5">
+                    <span class="text-[11px] text-slate-400">Limite: <strong class="text-slate-200">${formatLimitLabel(c.limit_seconds)}/dia</strong></span>
+                    <button type="button" onclick="startInlineChildEdit(${c.id}, '${safeNameJs}', ${limitMinutes})" class="px-2 py-0.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 hover:border-cyan-400/50 text-[11px] text-cyan-300 transition-all" title="Editar nome e limite diário definitivo">✏️ Editar</button>
+                  </div>
                 </div>
               </div>
 
@@ -1354,6 +1477,11 @@
                 <p class="font-bold text-cyan-400">${c.remaining_formatted}</p>
               </div>
             </div>
+        `;
+
+        html += `
+          <div class="glass-panel rounded-3xl p-5 border border-slate-800 space-y-4 shadow-xl">
+            ${topSectionHtml}
 
             <!-- Botoes de Controle de Tempo -->
             <div class="flex flex-wrap items-center gap-2 pt-1">
